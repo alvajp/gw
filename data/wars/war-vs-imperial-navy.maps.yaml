@@ -2,7 +2,12 @@ season: 29
 war_number: 1
 result: win
 hard:
+  Trenches3: "The Bridge"
+  AntiAirBattery: "Three Bridges"
 easy:
+  Trenches2: "AFUITM"
+  LandingPad2: "Deathleapers Cove"
+  MedicaeStation2: "Five Pillars"
 boards:
   Trenches1: LHE_Desert_03
   Trenches2: PVP_desert_10

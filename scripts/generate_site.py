@@ -1486,7 +1486,8 @@ def render_defense_section(result, our_idx, boards, prefix="../", ours=True):
 
 
 BUFF_ORDER = ["MS", "AP", "AA", "AR", "FP", "LP"]
-BEST_PER_MAP = 5
+BEST_PER_MAP = 5  # rows visible per map on the Défenses page
+BEST_PER_MAP_MAX = 15  # rows kept per map; the ones past BEST_PER_MAP sit behind the chevron expand
 BEST_MIN_ATTACKS = 3
 
 
@@ -1558,21 +1559,21 @@ def render_defense_by_map(all_wars, prefix=""):
         m = MAPS_DB.get(board)
         if not m:
             continue
-        rows = sorted(by_board[board], key=lambda r: (r["avg"], -r["n"]))[:BEST_PER_MAP]
+        rows = sorted(by_board[board], key=lambda r: (r["avg"], -r["n"]))[:BEST_PER_MAP_MAX]
         for r in rows:
             shown_attacks.append(r["attacks"])
             all_players.update(r["players"])
         diff = {"hard": "+2", "easy": "+0,5"}.get(m.get("difficulty"), "")
         badge = f'<span class="map-bonus">{diff}&nbsp;pts</span>' if diff else ""
         trs = []
-        for r in rows:
+        for ri, r in enumerate(rows):
             comp = "".join(_unit_img(u, prefix) for u in r["units"])
             if r["mow"]:
                 comp += _unit_img(r["mow"], prefix, mow=True)
             wr = r["war"]
             label = f'S{wr["season"]}&nbsp;G{wr["war_number"]}' if wr.get("war_number") else f'S{wr["season"]}'
             trs.append(
-                f'<tr tabindex="0" data-rar="{r.get("rar", "")}" data-attacks="{_attacks_attr(r["attacks"])}" data-map="{prefix}{m["image"]}" data-map-name="{html_escape(m["name"])}" '
+                f'<tr{" hidden" if ri >= BEST_PER_MAP else ""} tabindex="0" data-rar="{r.get("rar", "")}" data-attacks="{_attacks_attr(r["attacks"])}" data-map="{prefix}{m["image"]}" data-map-name="{html_escape(m["name"])}" '
                 f'data-zone="{html_escape(ZONE_LABELS.get(r["zone"], r["zone"]))}" data-war="{html_escape(r["guild"])} · {label}"><td>{html_escape(r["player"])}</td>'
                 f'<td class="guild">{html_escape(r["guild"])}<small>{label} · {ZONE_LABELS.get(r["zone"], r["zone"])}{zone_tier_html(ZONE_LABELS.get(r["zone"], r["zone"]))}</small></td>'
                 f'<td class="comp">{comp}</td><td>{r["n"]}</td><td>{r["avg"]:.0f}</td>'
@@ -1582,13 +1583,20 @@ def render_defense_by_map(all_wars, prefix=""):
             '<tr><th>Joueur</th><th class="guild">Guilde</th><th class="comp">Composition</th>'
             '<th>Tokens</th><th>Score moy.</th><th>Échec</th><th class="buffs">Buffs</th></tr>'
         )
+        extra = len(rows) - BEST_PER_MAP
+        more = (
+            f'<button type="button" class="defense-more" aria-expanded="false" aria-label="Afficher les {extra} autres" '
+            f'data-extra="{extra}"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">'
+            '<polyline points="6 9 12 15 18 9" fill="none" stroke="currentColor" stroke-width="2" '
+            'stroke-linecap="round" stroke-linejoin="round"/></svg></button>'
+        ) if extra > 0 else ""
         blocks.append(
-            f'<details class="map-defense"{" open" if i == 0 else ""}><summary>'
+            f'<details class="map-defense defense-block"{" open" if i == 0 else ""}><summary>'
             f'<img class="map-thumb" src="{prefix}{m["image"]}" alt="" loading="lazy">'
             f'<span class="map-name">{html_escape(m["name"])}</span>{badge}'
             f'<span class="map-count">{len(by_board[board])} défense{"s" if len(by_board[board]) > 1 else ""}</span></summary>'
             f'<div class="table-scroll"><table class="defense-table"><thead>{head}</thead><tbody>{"".join(trs)}</tbody></table></div>'
-            "</details>"
+            + more + "</details>"
         )
     return (
         '<div id="defense-map-wrap"><h2>Meilleures défenses par map</h2>' + "".join(blocks) + '</div>'
