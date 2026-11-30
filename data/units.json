@@ -339,6 +339,11 @@
   "image": "assets/units/lostaBile.webp",
   "mow": false
  },
+ "lostaFearmonger": {
+  "name": "Daras",
+  "image": "assets/units/lostaFearmonger.webp",
+  "mow": false
+ },
  "necroChronomancer": {
   "name": "Thothmek",
   "image": "assets/units/necroChronomancer.webp",

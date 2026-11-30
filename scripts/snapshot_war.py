@@ -36,9 +36,10 @@ def extract_snapshots(save):
             teams = {k: comp[k] for k in ("team", "team1", "team2") if k in comp}
             layouts = {}
             for key, t in teams.items():
-                rows = [[z["warZoneType"] for z in row] for row in t.get("defendingFrontline", {}).get("warZones", [])]
+                rows = [[z.get("warZoneType") for z in row] for row in t.get("defendingFrontline", {}).get("warZones", [])]
                 name = t.get("guildWarGuildData", {}).get("guildName")
-                if rows:
+                # the enemy's zones are only named once revealed: keep a layout only when every zone is known
+                if rows and all(z for row in rows for z in row):
                     layouts["ours" if name == OUR_GUILD else "theirs"] = rows
             slot = ev.get("activeTimeSlot") or {}
             out.append({

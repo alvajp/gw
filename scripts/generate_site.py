@@ -1875,6 +1875,7 @@ def build_attacks(result, our_idx, boards, prefix="../"):
         return table[key]
 
     teams = sorted(result["guilds"], key=lambda t: (t != our_idx, t))
+    replays = load_replay_index()  # "player|time of the attack" -> replay id (scripts/replays.py matches the game's guild war replays to the attacks of the capture)
     tables, rows_by_team = {}, []
     for ti, team in enumerate(teams):
         rows, attackers = [], {}
@@ -1890,7 +1891,7 @@ def build_attacks(result, our_idx, boards, prefix="../"):
                 pi, TIER_CODE.get(e["tier"], "u"), round(e["adj"]),
                 [idx(units, u) for u in e["att_units"]], idx(units, e["att_mow"]) if e["att_mow"] else -1,
                 [idx(units, u) for u in e["units"]], idx(units, e["mow"]) if e["mow"] else -1,
-                idx(zones, ZONE_LABELS.get(e["zone"], e["zone"])), mi, -1, e.get("rar", ""),
+                idx(zones, ZONE_LABELS.get(e["zone"], e["zone"])), mi, -1, e.get("rar", ""), replays.get(f'{e["uid"]}|{e["createdOn"]}', ""),
             ])
         rows_by_team.append(rows)
         if not rows:
@@ -1912,7 +1913,7 @@ def build_attacks(result, our_idx, boards, prefix="../"):
     data = {
         "u": list(units), "p": list(players), "z": list(zones),
         "m": [[MAPS_DB[b]["name"], prefix + MAPS_DB[b]["image"]] for b in maps],
-        "t": rows_by_team,
+        "t": rows_by_team, "r": prefix,
     }
     script = (
         '<script type="application/json" id="attacks-data">'

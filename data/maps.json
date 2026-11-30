@@ -117,6 +117,20 @@
       "image": "assets/maps/LHE_Desert_02.webp",
       "seen_on_zone": "Trenches3",
       "zone_label": "Right FL"
+    },
+    "C1_18": {
+      "name": "Three Columns",
+      "board_id": "C1_18",
+      "image": "assets/maps/C1_18.webp",
+      "seen_on_zone": "Bunker2",
+      "zone_label": "FP2"
+    },
+    "LE1_21": {
+      "name": "Ork Base",
+      "board_id": "LE1_21",
+      "image": "assets/maps/LE1_21.webp",
+      "seen_on_zone": "MedicaeStation2",
+      "zone_label": "MS2"
     }
   }
 }

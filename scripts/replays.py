@@ -12,6 +12,7 @@ Raid attacks are matched with the guild raid API data (data/raid/season-*.json, 
 shows on the boss is exactly the API's damageDealt; the boss's HP at the start is not a safe key: two players can fight at the same time).
 """
 import base64
+import datetime
 import glob
 import gzip
 import hashlib
@@ -464,6 +465,20 @@ def raid_index():
     return out
 
 
+def war_attacks():
+    """[(user id, createdOn in ms)] of every attack in the captured wars (data/wars/*.json, the game3 activity logs): a guild war replay is matched to one of them by player and time."""
+    out = []
+    for path in sorted(glob.glob(os.path.join(ROOT, "data", "wars", "*.json"))):
+        if path.endswith((".legacy.json", ".extra.json")):
+            continue
+        try:
+            logs = json.load(open(path, encoding="utf-8"))["eventResults"][0]["eventResponseData"]["activityLogs"]
+        except (OSError, ValueError, KeyError, IndexError):
+            continue
+        out += [(l["userId"], l["createdOn"]) for l in logs if l.get("type") == "battleFinished"]
+    return out
+
+
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     folder = DEFAULT_DIR
@@ -475,6 +490,7 @@ def main():
     index = json.load(open(INDEX, encoding="utf-8")) if os.path.exists(INDEX) else {}
     made = []  # the replays written by this run: their link-preview card is drawn at the end
     raid = raid_index()
+    wars = war_attacks()
     for f in files:
         rp = load(f)
         md = rp["MetaData"]
@@ -504,14 +520,21 @@ def main():
         data["abil"] = {n: "abilities/" + n + ".webp" for n in sorted({n for v in data["act"].values() for n in v}) if ability_icon(n)}
         gabil = game_units().get("abilities", {})  # the abilities that come back (a cooldown in turns): their icon stays under the health bar and only flashes when played
         data["rech"] = [n for n in sorted(data["abil"]) if (gabil.get(n, {}).get("constants") or {}).get("cooldownTurns") is not None]
+        near = []
         if war:  # no boss, no API entry to match: the result and the day (from the file's name)
             m = re.search(r"-(\d+)\.(\d+)\.(\d+)-(\d{2})(\d{2})\.replay", os.path.basename(f))
             data["result"] = rp["BattleResult"].get("EndReason")
             data["rec"] = f"{m.group(3)}-{int(m.group(2)):02d}-{int(m.group(1)):02d}" if m else None  # the day the replay was recorded (from the file's name, UTC)
             hit = None
+            # the attack of the war it is: same player, and the file's name (the day and the minute the game saved it, UTC) is the minute the battle was logged
+            stamp = re.search(r"-(\d+)\.(\d+)\.(\d+)-(\d{2})(\d{2})\.replay", os.path.basename(f))
+            when = int(datetime.datetime(int(stamp.group(3)), int(stamp.group(2)), int(stamp.group(1)), int(stamp.group(4)), int(stamp.group(5)), tzinfo=datetime.timezone.utc).timestamp() * 1000) if stamp else None
+            near = sorted((abs(t - when), t) for u, t in wars if when and u == md["UserId"] and -5000 <= t - when < 65000)  # logged within the minute after the file's minute
+            if near:
+                at = near[0][1]
         else:
             hit = raid.get((md["UserId"], boss["UnitId"], data["dmg"]))
-        at = hit and hit.get("completedOn")
+        at = hit and hit.get("completedOn") or (at if war and near else None)
         if hit:  # what the raid API knows about the attack: the boss's key (records / metas pages), the level, the season, when
             data.update({"key": medals_mod._medal_key(hit), "lvl": medals_mod.level_label(hit), "season": hit["season"], "at": at})
         with open(os.path.join(OUT_DIR, rid + ".json"), "w", encoding="utf-8") as out:

@@ -58,7 +58,7 @@
           return "<tr" + pl + ' data-rar="' + (r[10] || "") + '">' +
             '<td class="a-comp">' + comp(r[3], r[4]) + "</td>" +
             '<td class="a-def">' + comp(r[5], r[6]) + "</td>" +
-            '<td class="a-score ' + o[1] + '" title="' + o[0] + '">' + r[2] + "</td>" +
+            '<td class="a-score ' + o[1] + '" title="' + o[0] + '">' + (r[11] ? '<a class="atk-playlink" href="' + d.r + "r/" + r[11] + '.html" title="Voir le replay"><span class="atk-playmark" aria-label="Replay disponible">▶</span></a>' : "") + r[2] + "</td>" +
             '<td class="a-map">' + mapHtml + "</td></tr>";
         }).join("");
       }

@@ -6,7 +6,7 @@ Lavistodes|Core|Kariyan|A2|skulled|60/60||Magnus,Mortarion,Lion,Szarekh,Cawl,Dor
 Lavistodes|Core|Trajann|A2|3 étoiles bleues|50/60||Magnus,Mortarion,Lion,Szarekh,Cawl,Dorn,Avatar,Screamer
 Lavistodes|Core|Aesoth|A2|2 étoiles bleues|60/36||Magnus,Lion,Szarekh,Avatar,Screamer
 Lavistodes|Core|Boss G|A2|3 étoiles bleues|60/60||Mortarion,Szarekh,Dorn,Avatar,Screamer
-Lavistodes|Core|Atlacoya|A2|1 étoile bleue|60/36||Magnus,Mortarion
+Lavistodes|Core|Atlacoya|A2|2 étoiles bleues|60/36||Magnus,Mortarion
 Lavistodes|Core|Biovore||skulled|60/60||Magnus,Mortarion,Lion,Szarekh,Cawl,Dorn,Avatar
 Lavistodes|Flex|Kharn|A2|3 étoiles bleues|60/60||Magnus,Cawl,Dorn,Avatar
 Lavistodes|Flex|Dante|A2|1 étoile bleue|36/60||Lion,Cawl
@@ -62,6 +62,7 @@ Rapid Assault|Niche|Biovore||skulled|60/60||Baraquiel,Actus,Tankrazeur,Eldryon
 Rapid Assault|Niche|Abaddon|A2|1 étoile bleue|60/60||Actus,Tankrazeur
 Rapid Assault|Niche|Helbrecht|A2|1 étoile bleue|60/60||Eldryon
 Rapid Assault|Niche|Aunshi|D3|1 étoile bleue|50/50||Baraquiel
+Rapid Assault|Niche|Lhykhis|A2|1 étoile bleue|36/60||Corrodius
 Rapid Assault|Flex|Boss G|A2|1 étoile bleue|60/60||Baraquiel
 Forcasmo|Niche|Ragnar|A2|1 étoile bleue|60/60||Corrodius
 Forcasmo|Niche|Forcas|A2|1 étoile bleue|35/60||Corrodius
