@@ -75,6 +75,7 @@ def main():
     ap.add_argument("--no-units", action="store_true")
     a = ap.parse_args()
 
+    run("snapshot_war.py", allow_fail=True)  # keep the save's current war/prep config before the next war overwrites it
     opp, n_battles, units = validate(a.capture)
     print(f"Capture OK: vs {opp}, {n_battles} battles, {len(units)} distinct units.")
 

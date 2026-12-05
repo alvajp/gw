@@ -1,0 +1,32 @@
+season: 29
+war_number: 3
+result: win
+hard:
+  AntiAirBattery: "The Bridge"
+  Trenches2: "Three Bridges"
+easy:
+  MedicaeStation2: "AFUITM"
+  MedicaeStation1: "Deathleapers Cove"
+  ArtilleryPosition2: "Five Pillars"
+boards:
+  Trenches1: C1_18
+  Trenches2: C1_37
+  Trenches3: LHE_Desert_03
+  HQ: LHE_Desert_06
+  ArtilleryPosition1: LHE_Desert_05
+  ArtilleryPosition2: C1_70
+  LandingPad1: EC1_09
+  LandingPad2: LHE_Desert_02
+  Armoury: LHE_Desert_04
+  Bunker1: EMC1_06
+  Bunker2: C1_15
+  SupplyDepot: LE1_21
+  MedicaeStation1: CE2_06
+  MedicaeStation2: PVP_desert_10
+  AntiAirBattery: MC1_31
+layout_ours:
+  r1: "Trenches1,Trenches2,Trenches3"
+  r2: "LandingPad2,ArtilleryPosition2,Bunker1"
+  r3: "LandingPad1,AntiAirBattery,HQ"
+  r4: "ArtilleryPosition1,Armoury,Bunker2"
+  r5: "MedicaeStation2,MedicaeStation1,SupplyDepot"
