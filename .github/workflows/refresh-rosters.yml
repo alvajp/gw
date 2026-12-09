@@ -28,6 +28,15 @@ jobs:
         with:
           python-version: "3.12"
 
+      # the rosters are git-ignored: keep the last ones between runs, so a member whose key is missing or refused keeps its previous roster instead of vanishing
+      - uses: actions/cache@v4
+        with:
+          path: |
+            data/rosters
+            data/rosters-cabale
+          key: rosters-${{ github.run_id }}
+          restore-keys: rosters-
+
       - name: Fetch rosters (keys come from the secret)
         env:
           ROSTER_KEYS: ${{ secrets.ROSTER_KEYS }}

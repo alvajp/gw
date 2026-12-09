@@ -11,7 +11,10 @@ The second guild (--guild=cabale) lives in the same file under "cabale": [{"name
 not known (the API does not give them, and there is no guild key to list them), so the id of a page is derived from the key's hash (stable as long as the
 key is not renewed; an optional "user_id" in the entry wins). Its rosters go to data/rosters-cabale/.
 
-Usage: python3 scripts/fetch_rosters.py [--guild=cabale] [--strict] [name-or-user-id ...]   (names / ids given: only those members)   (--strict: exit 1 if any member failed, used by the daily GitHub workflow)
+A member with no key, or whose key the API refuses (HTTP 401 / 403: renewed, revoked), is a KEY PROBLEM: reported (and flagged as a warning in GitHub Actions) but
+never blocks the run, the other members are refreshed as usual. Anything else (network error, HTTP 5xx...) is a real failure.
+
+Usage: python3 scripts/fetch_rosters.py [--guild=cabale] [--strict] [name-or-user-id ...]   (names / ids given: only those members)   (--strict: exit 1 if a member failed for a real reason, or if no roster could be fetched at all; key problems alone do not fail it; used by the daily GitHub workflow)
 """
 import hashlib
 import json
@@ -62,18 +65,18 @@ def main():
             p.setdefault("user_id", f"{h[:8]}-{h[8:12]}-{h[12:16]}-{h[16:20]}-{h[20:32]}")
     os.makedirs(OUT_DIR, exist_ok=True)
     only = [a.lower() for a in sys.argv[1:] if not a.startswith("--")]  # optional: refresh only these members (name or user id)
-    ok, failed = 0, []
+    ok, failed, key_problems = 0, [], []
     for p in players:
         label = p.get("name") or p["user_id"]
         if only and not any(o in (p.get("name") or "").lower() or o == p["user_id"].lower() or p["user_id"].lower().startswith(o) for o in only):
             continue
         if not p.get("api_key") or not p.get("user_id"):
-            failed.append((label, "no key"))
+            key_problems.append((label, "no key"))
             continue
         try:
             data = fetch(p["api_key"])
         except urllib.error.HTTPError as e:
-            failed.append((label, f"HTTP {e.code}"))
+            (key_problems if e.code in (401, 403) else failed).append((label, f"HTTP {e.code}"))
             continue
         except (OSError, ValueError) as e:
             failed.append((label, type(e).__name__))
@@ -85,9 +88,13 @@ def main():
         print("ok", data["player"]["details"]["name"], len(data["player"]["units"]), "units")
         time.sleep(0.3)
     print(f"{ok} roster(s) saved in {OUT_DIR}")
+    for label, why in key_problems:
+        print("KEY PROBLEM", label, why, "(not blocking: its previous roster, if any, is kept)")
+        if os.environ.get("GITHUB_ACTIONS"):
+            print(f"::warning title=Roster key::{label}: {why} - ask the player for a new API key")
     for label, why in failed:
         print("FAILED", label, why)
-    if failed and "--strict" in sys.argv:  # CI: a partial member list must not be published
+    if "--strict" in sys.argv and (failed or (players and not only and ok == 0)):  # CI: a real failure, or nothing fetched at all, must not be published
         sys.exit(1)
 
 
