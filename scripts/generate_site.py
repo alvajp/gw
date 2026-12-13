@@ -1510,6 +1510,8 @@ def compute_defense_by_map(all_wars):
             if not e.get("defender") or not board:
                 continue
             def_team = next(t for t in result["guilds"] if t != e["team"])
+            if def_team != our_idx and not _is_combined_opponent(result["guilds"][def_team]["name"]):
+                continue  # same guilds as the Attaques page: ours and the combined opponents
             key = (board, def_team, e["defender"], tuple(e["units"]), e["mow"], e["zone"])
             a = acc.setdefault(key, {"n": 0, "score": 0, "fail": 0, "buffs": defaultdict(int), "attacks": []})
             a["attacks"].append(e)
@@ -1545,7 +1547,7 @@ def _buff_list(buffs):
 
 def render_defense_by_map(all_wars, prefix=""):
     """Index-page section: for every map (board), the best defensive teams
-    seen across all captured wars -- lowest mean score conceded first -- with
+    seen across all captured wars (ours and the combined opponents') -- lowest mean score conceded first -- with
     the zone buffs each one had on it. Every map is a <details>; the one with
     the most data opens by default. Maps only known for the 6 tracked names in
     older wars (see war_boards) simply have fewer entries."""
