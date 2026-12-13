@@ -1719,7 +1719,7 @@ def render_battlefield_section(result, our_idx, boards, prefix="../", attack_tab
 COMBINED_OPPONENTS = {"Bloody Rose", "Ti'lath's Changers", "Red Corsairs"}  # + any guild with "Alpha Legion" in its name
 
 
-GUILD_NUMBERS = {"Bloody Rose": 1, "Alpha Legion": 2, "Ti'lath's Changers": 3, "Red Corsairs": 4}  # the opponents we compare ourselves to
+GUILD_NUMBERS = {"Bloody Rose": 1, "Ti'lath's Changers": 2, "Alpha Legion": 3, "Red Corsairs": 4}  # the opponents we compare ourselves to
 
 
 def guild_number(name):
@@ -1903,7 +1903,7 @@ def render_opponent_map(all_wars, prefix=""):
             for n, (uid, name) in enumerate(sorted(our_attackers.items(), key=lambda kv: kv[1].lower()))
         )
         filters = _our_attacks_filters([row for _, row in our_rows], atk, prefix)
-        sections.append(
+        sections.insert(0,
             f'<section class="ns-boss opp-section" id="opp-us" data-boss="opp-us"><h2 class="opp-title">{our_mark}Nos attaques</h2>'
             f'<div class="attacks-block attacks-plain" data-team="1">{filters}'
             f'<div class="chips attacks-chips timeline-player-chips">{pills}</div>'
@@ -1911,11 +1911,11 @@ def render_opponent_map(all_wars, prefix=""):
             '<th class="a-score">Score</th><th class="a-map">Map</th></tr></thead><tbody></tbody></table></div></div></section>'
         )
     nav = ('<nav class="map-filter ns-filter opp-nav" aria-label="Aller à une guilde">'
+           + (f'<a class="map-chip ns-chip opp-chip" data-boss="opp-us" href="#opp-us" title="Nos attaques">{our_mark}<span class="oc-name">{html_escape(OUR_GUILD_LABEL)}</span></a>'
+              if our_rows else "")
            + "".join(
                f'<a class="map-chip ns-chip opp-chip" data-boss="{slugs[g]}" href="#{slugs[g]}" title="{html_escape(g)}">{guild_badge(g, prefix)}<span class="oc-name">{html_escape(g)}</span></a>'
                for g in ordered)
-           + (f'<a class="map-chip ns-chip opp-chip" data-boss="opp-us" href="#opp-us" title="Nos attaques">{our_mark}<span class="oc-name">{html_escape(OUR_GUILD_LABEL)}</span></a>'
-              if our_rows else "")
            + "</nav>")
     data = {
         "u": list(atk["u"]), "p": list(atk["p"]), "z": list(atk["z"]), "g": list(atk["g"]),
