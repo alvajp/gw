@@ -18,13 +18,14 @@
     const metric = activeChip ? activeChip.dataset.metric : null;
     const filter = wrap.dataset.activeFilter || "all";
     const ms = wrap.dataset.ms || "";  // "Fiabilité" sub-filter: all tokens, or those with 2 / 1 / 0 Medicae buffs
-    const sub = wrap.querySelector(".chart-sub");
-    if (sub) sub.hidden = metric !== "victoire";
+    const res = wrap.dataset.res || "";  // ... and what counts: a win or a finish (""), or a win only ("w")
+    wrap.querySelectorAll(".chart-sub").forEach(function (sub) { sub.hidden = metric !== "victoire"; });
     wrap.querySelectorAll(".chart-scroll[data-metric]").forEach(function (el) {
       const matchesMetric = el.dataset.metric === metric;
       const matchesFilter = !el.dataset.activeFilter || el.dataset.activeFilter === filter;
       const matchesMs = !("ms" in el.dataset) || el.dataset.ms === ms;
-      el.style.display = matchesMetric && matchesFilter && matchesMs ? "" : "none";
+      const matchesRes = !("res" in el.dataset) || el.dataset.res === res;
+      el.style.display = matchesMetric && matchesFilter && matchesMs && matchesRes ? "" : "none";
     });
   }
   window.showMatchingScroll = showMatchingScroll;
@@ -33,16 +34,17 @@
     const legend = wrap.querySelector(".chart-legend");
     const chip = wrap.querySelector(".chip.active[data-metric]");
     if (!legend || !chip) return;
-    const sub = chip.dataset.metric === "victoire" && wrap.querySelector('.ms-sub[aria-pressed="true"]');
-    legend.textContent = (sub || chip).dataset.legend || "";
+    // "Fiabilité" has one chart per sub-filter choice, each with its own legend: the one in view says it
+    const shown = Array.prototype.filter.call(wrap.querySelectorAll(".chart-scroll[data-legend]"), function (el) { return el.style.display !== "none"; })[0];
+    legend.textContent = (shown || chip).dataset.legend || "";
   }
 
   document.addEventListener("click", function (e) {
-    const sub = e.target.closest(".ms-sub");
+    const sub = e.target.closest(".ms-sub, .res-sub");
     if (sub) {
-      const box = sub.closest(".chart-wrap");
-      box.dataset.ms = sub.dataset.ms;
-      box.querySelectorAll(".ms-sub").forEach(function (b) { b.setAttribute("aria-pressed", String(b === sub)); });
+      const box = sub.closest(".chart-wrap"), key = sub.classList.contains("ms-sub") ? "ms" : "res";
+      box.dataset[key] = sub.dataset[key];
+      box.querySelectorAll("." + key + "-sub").forEach(function (b) { b.setAttribute("aria-pressed", String(b === sub)); });
       showMatchingScroll(box);
       setLegend(box);
       return;

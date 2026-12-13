@@ -2147,7 +2147,7 @@ def render_war_page(slug, result, season, outcome=None, active_uids=frozenset(),
     names, averages, win_rate, tokens, buffs, maps_ = compute_wars_averages(one)
     if averages:
         body += "<h2>Scores</h2>" + render_average_chart(names, averages, win_rate, tokens, buffs, maps_, *compute_score_distributions(one), active_uids,
-                                                         scope="war", medicae=compute_medicae_reliability(one))
+                                                         scope="war", medicae=compute_medicae_reliability(one), win_only=compute_win_only_rate(one))
 
     other_tables = []
     for team_idx in sorted(guilds):
@@ -2209,7 +2209,7 @@ def render_season_page(season, wars_in_season, active_uids=frozenset()):
 
     body = f'<div id="table-wrap">{render_history_table(wars_in_season)}</div>' + BAREME_EXPLAIN
     body += '<h2>Scores</h2>'
-    body += render_average_chart(display_names, averages, win_rate, tokens, buffs, maps_, score_display_names, score_distributions, active_uids, scope="season", medicae=compute_medicae_reliability(wars_in_season))
+    body += render_average_chart(display_names, averages, win_rate, tokens, buffs, maps_, score_display_names, score_distributions, active_uids, scope="season", medicae=compute_medicae_reliability(wars_in_season), win_only=compute_win_only_rate(wars_in_season))
     body += render_chronologie_section(agg_events, agg_milestones, agg_display_names, relative=True, n_wars=_n_event_wars(wars_in_season))
 
     header_action = ""
@@ -2388,13 +2388,14 @@ def render_metric_svg(metric_key, display_names, values, active_uids, fmt, ascen
     )
 
 
-MEDICAE_SUBS = [("", "Tous les jetons"), ("2", "2 Medicae"), ("1", "1 Medicae"), ("0", "0 Medicae")]  # the sub-filter of "Fiabilité"
+MEDICAE_SUBS = [("", "Tous les jetons"), ("2", "2 Medicae"), ("1", "1 Medicae"), ("0", "0 Medicae")]  # the sub-filters of "Fiabilité": the Medicae buffs on the token ...
+OUTCOME_SUBS = [("", "Victoire ou finish"), ("w", "Victoire seulement")]  # ... and what counts as a success
 
 
 def compute_medicae_reliability(wars_list):
-    """Medicae buffs on the attack ("2" / "1" / "0") -> (uid -> share of those tokens that won or finished, uid -> number of those tokens). Only played tokens of wars
-    with per-battle data count (an unused token has no buff, and the hand-transcribed wars have no battles)."""
-    done, total = defaultdict(lambda: defaultdict(int)), defaultdict(lambda: defaultdict(int))
+    """Medicae buffs on the attack ("2" / "1" / "0") -> ({"": share of those tokens that won or finished, "w": share that won}, both by uid, and uid -> number of those
+    tokens). Only played tokens of wars with per-battle data count (an unused token has no buff, and the hand-transcribed wars have no battles)."""
+    done, won, total = (defaultdict(lambda: defaultdict(int)) for _ in range(3))
     for w in wars_list:
         result = w["result"]
         our_idx = find_team_idx(result["guilds"], OUR_GUILD)
@@ -2404,13 +2405,28 @@ def compute_medicae_reliability(wars_list):
             n = str(e.get("buffs", {}).get("MS", 0))
             total[n][e["uid"]] += 1
             done[n][e["uid"]] += 0 if e["fail"] else 1
-    return {n: ({u: done[n][u] / c for u, c in total[n].items()}, dict(total[n])) for n in total}
+            won[n][e["uid"]] += 1 if e["tier"] == "win" else 0
+    return {n: ({"": {u: done[n][u] / c for u, c in total[n].items()}, "w": {u: won[n][u] / c for u, c in total[n].items()}}, dict(total[n])) for n in total}
+
+
+def compute_win_only_rate(wars_list):
+    """uid -> wins / all their tokens (an unused one counts against it), the "Victoire seulement" twin of the win rate of compute_wars_averages."""
+    wins, tokens = defaultdict(int), defaultdict(int)
+    for w in wars_list:
+        result = w["result"]
+        our_idx = find_team_idx(result["guilds"], OUR_GUILD)
+        for uid, ps in result["player_stats"].items():
+            if ps["team"] != our_idx or gone(uid):
+                continue
+            wins[uid] += ps["win"]
+            tokens[uid] += ps["win"] + ps["fail"] + ps["finish"] + ps["miss"]
+    return {u: wins[u] / n if n else 0.0 for u, n in tokens.items()}
 
 
 def render_average_chart(
     display_names, averages, win_rate, tokens, buffs, maps_,
     score_display_names, score_distributions,
-    active_uids=frozenset(), scope="global", medicae=None,
+    active_uids=frozenset(), scope="global", medicae=None, win_only=None,
 ):
     """Chip-toggled chart section: "Moyenne" (avg points, shown by default),
     "Scores" (per-player score variance -- median + Q1/Q3 box-plot on a fixed
@@ -2480,23 +2496,35 @@ def render_average_chart(
 
     charts = []
     for key, values, fmt, ascending in metrics:
+        if key == "victoire":
+            continue
         style = "" if key == "moyenne" else ' style="display:none"'
         svg = render_metric_svg(key, display_names, values, active_uids, fmt, ascending=ascending)
-        ms_attr = ' data-ms=""' if key == "victoire" and medicae else ""
-        charts.append(f'<div class="chart-scroll" data-metric="{key}"{ms_attr}{style}>{svg}</div>')
+        charts.append(f'<div class="chart-scroll" data-metric="{key}"{style}>{svg}</div>')
 
-    subs = ""
-    if medicae:  # "Fiabilité" again, on the tokens played with 2 / 1 / 0 Medicae buffs; the number of tokens follows each name
-        for n, label in MEDICAE_SUBS[1:]:
-            values, counts = medicae.get(n, ({}, {}))
-            names = {u: f"{display_names.get(u, u)} ({counts[u]})" for u in values}
-            svg = render_metric_svg("victoire", names, values, active_uids, lambda v: f"{v * 100:.0f}%", id_suffix=f"-ms{n}")
-            charts.append(f'<div class="chart-scroll" data-metric="victoire" data-ms="{n}" style="display:none">{svg or "<p class=mnone>Aucun jeton joué avec ce buff</p>"}</div>')
-        for n, label in MEDICAE_SUBS:
-            legend = legends["victoire"] if not n else f"Victoire ou finish sur les jetons joués avec {n} buff{'s' if n == '2' else ''} Medicae (entre parenthèses : nombre de jetons)"
-            subs += (f'<button type="button" class="lvl-chip ms-sub" data-ms="{n}" data-legend="{html_escape(legend)}" '
-                     f'aria-pressed="{"false" if n else "true"}">{label}</button>')
-        subs = f'<div class="chart-sub" role="group" aria-label="Buffs Medicae" hidden>{subs}</div>'
+    # "Fiabilité": one chart per choice of the two sub-filters; each carries its own legend
+    pct = lambda v: f"{v * 100:.0f}%"
+    for n, _ in MEDICAE_SUBS if medicae else MEDICAE_SUBS[:1]:
+        for res, _ in OUTCOME_SUBS:
+            what = "Victoire" if res else "Victoire ou finish"
+            if n:
+                rates, counts = medicae.get(n, ({}, {}))
+                values = rates.get(res, {})
+                names = {u: f"{display_names.get(u, u)} ({counts[u]})" for u in values}  # the number of tokens follows each name
+                legend = f"{what} sur les jetons joués avec {n} buff{'s' if n == '2' else ''} Medicae (entre parenthèses : nombre de jetons)"
+            else:
+                values, names = (win_only if res else win_rate) or {}, display_names
+                legend = f"Probabilité de {what.lower()} sur un token"
+            svg = render_metric_svg("victoire", names, values, active_uids, pct, id_suffix=f"-ms{n}{res}")
+            charts.append(f'<div class="chart-scroll" data-metric="victoire" data-ms="{n}" data-res="{res}" data-legend="{html_escape(legend)}" style="display:none">'
+                          f'{svg or "<p class=mnone>Aucun jeton joué avec ce buff</p>"}</div>')
+
+    def sub_row(cls, key, choices, label):
+        buttons = "".join(f'<button type="button" class="lvl-chip {cls}" data-{key}="{v}" aria-pressed="{"false" if v else "true"}">{text}</button>' for v, text in choices)
+        return f'<div class="chart-sub" role="group" aria-label="{label}" hidden>{buttons}</div>'
+
+    subs = sub_row("ms-sub", "ms", MEDICAE_SUBS, "Buffs Medicae") if medicae else ""
+    subs += sub_row("res-sub", "res", OUTCOME_SUBS, "Résultat compté")
 
     scores_svg = render_boxplot_svg(score_display_names, score_distributions, active_uids)
     charts.append(f'<div class="chart-scroll" data-metric="scores" style="display:none">{scores_svg}</div>')
@@ -2665,7 +2693,7 @@ def render_index(seasons, active_uids=frozenset(), war_rank=None):
 
     body = f'<div id="table-wrap">{render_season_average_table(season_numbers, season_stats, display_names, averages, active_uids, war_rank)}</div>' + BAREME_EXPLAIN
     body += '<h2>Scores</h2>'
-    body += render_average_chart(display_names, averages, win_rate, tokens, buffs, maps_, score_display_names, score_distributions, active_uids, scope="global", medicae=compute_medicae_reliability(all_wars_flat))
+    body += render_average_chart(display_names, averages, win_rate, tokens, buffs, maps_, score_display_names, score_distributions, active_uids, scope="global", medicae=compute_medicae_reliability(all_wars_flat), win_only=compute_win_only_rate(all_wars_flat))
     body += render_chronologie_section(agg_events, agg_milestones, agg_display_names, relative=True, n_wars=_n_event_wars(all_wars_flat))
 
     # Guild name sits where the breadcrumb back-link would on other pages --
