@@ -193,6 +193,13 @@ GRADIENT_COLS = ("pts", "reussites", "buffs_pts", "map_pts")
 PLAYER_SLUGS = {}  # uid -> roster page slug of every current member (filled in main); only members have a page to open
 
 
+def gone(uid):
+    """A former member of ours (no roster any more: no API key). Display only: their data stays and still counts in the team's totals, but the war statistics do not list them."""
+    return bool(PLAYER_SLUGS) and uid not in PLAYER_SLUGS
+
+
+
+
 def player_row_attrs(uid, prefix):
     """Attributes that make a table row open the player's page (row-link.js): the same whole-row click as the Joueurs list.
     Rows of players without a page (adversaries, former members) stay plain."""
@@ -280,7 +287,7 @@ def render_history_table(wars_subset):
         our_idx = find_team_idx(result["guilds"], OUR_GUILD)
         header_labels[w["slug"]] = ", ".join(opponent_names(result, our_idx)) or w["slug"]
         for uid, ps in result["player_stats"].items():
-            if ps["team"] != our_idx:
+            if ps["team"] != our_idx or gone(uid):
                 continue
             history[uid][w["slug"]] = ps["pts"]
             display_names[uid] = result["players"].get(uid, {}).get("displayName", uid)
@@ -352,7 +359,7 @@ def compute_wars_averages(wars_subset):
         hard_cols, easy_cols = result["hard_cols"], result["easy_cols"]
         maps_scored = bool(hard_cols or easy_cols)
         for uid, ps in result["player_stats"].items():
-            if ps["team"] != our_idx:
+            if ps["team"] != our_idx or gone(uid):
                 continue
             history[uid].append(ps["pts"])
             wffm = win_fail_finish_miss[uid]
@@ -979,7 +986,7 @@ def render_chronologie_section(battle_events, milestones, display_names, relativ
         hours_by_uid[e["uid"]].append((e["createdOn"] - t_min) / MS_PER_HOUR)
     avg_hours = {uid: sum(hs) / len(hs) for uid, hs in hours_by_uid.items()}
 
-    chip_uids = sorted(avg_hours, key=lambda u: avg_hours[u])
+    chip_uids = sorted((u for u in avg_hours if not gone(u)), key=lambda u: avg_hours[u])
     player_chips = "".join(
         f'<button type="button" class="chip" data-uid="{uid}">'
         f'{html_escape(display_names.get(uid, uid))}: +{avg_hours[uid]:.0f}h</button>'
@@ -1257,7 +1264,7 @@ def render_war_chronologie_section(result, our_idx, display_names):
     player_chips = "".join(
         f'<button type="button" class="chip" data-uid="{uid}">'
         f'{html_escape(display_names.get(uid, uid))}: +{avg_hours[uid]:.0f}h</button>'
-        for uid in sorted(avg_hours, key=lambda u: avg_hours[u])
+        for uid in sorted((u for u in avg_hours if not gone(u)), key=lambda u: avg_hours[u])
     )
     teams = sorted(result["guilds"], key=lambda t: (t != our_idx, t))
     legend = "".join(
@@ -1472,7 +1479,7 @@ def render_defense_section(result, our_idx, boards, prefix="../", ours=True):
     failed at least once against them -- most tokens spent against it first, with its map image, portraits (real names on
     hover) and how it held (see compute_defense_teams). ours=True: our guild's table under its own heading; ours=False: the
     opponents' tables, no heading (they sit in the "Voir l'adversaire" expand)."""
-    rows = [r for r in compute_defense_teams(result, our_idx) if r["fails"] >= 1]
+    rows = [r for r in compute_defense_teams(result, our_idx) if r["fails"] >= 1 and not (r["team"] == our_idx and gone(r["uid"]))]
     parts = []
     for team in sorted(result["guilds"], key=lambda t: (t != our_idx, t)):
         if (team == our_idx) != ours:
@@ -1512,6 +1519,8 @@ def compute_defense_by_map(all_wars):
             def_team = next(t for t in result["guilds"] if t != e["team"])
             if def_team != our_idx and not _is_combined_opponent(result["guilds"][def_team]["name"]):
                 continue  # same guilds as the Attaques page: ours and the combined opponents
+            if def_team == our_idx and gone(e["defender"]):
+                continue
             key = (board, def_team, e["defender"], tuple(e["units"]), e["mow"], e["zone"])
             a = acc.setdefault(key, {"n": 0, "score": 0, "fail": 0, "buffs": defaultdict(int), "attacks": []})
             a["attacks"].append(e)
@@ -1744,19 +1753,12 @@ def _is_combined_opponent(name):
 
 
 def _our_attacks_filters(rows, atk, prefix):
-    """The filter lines of "Nos attaques" (Attaques page), applied by attacks-table.js: Medicae buffs, the big opponent guilds, the map (chips like the Simulation page's)
-    and "with a replay" (like the Metas page). rows are the attack rows of that section (see render_opponent_map), atk the lookup tables they index."""
-    def chip(cls, f, v, label, pressed, extra=""):
-        return f'<button type="button" class="{cls}" data-f="{f}" data-v="{html_escape(v)}" aria-pressed="{"true" if pressed else "false"}"{extra}>{label}</button>'
+    """The filter lines of "Nos attaques" (Attaques page), applied by attacks-table.js: the outcome (win / finish / fail), the map (chips like the Simulation page's) and
+    "with a replay" (like the Metas page). rows are the attack rows of that section (see render_opponent_map), atk the lookup tables they index."""
+    def chip(cls, f, v, label, pressed):
+        return f'<button type="button" class="{cls}" data-f="{f}" data-v="{html_escape(v)}" aria-pressed="{"true" if pressed else "false"}">{label}</button>'
 
-    ms = "".join(chip("lvl-chip", "ms", v, label, not v)
-                 for v, label in (("", "Toutes"), ("2", "2 buffs Medicae"), ("1", "1 buff Medicae"), ("0", "0 buff Medicae")))
-    guild_names = list(atk["g"])
-    foes = Counter(guild_names[r[9]] for r in rows)
-    guilds = chip("lvl-chip", "g", "", "Toutes", True)
-    for g in sorted(GUILD_NUMBERS, key=GUILD_NUMBERS.get):
-        n = sum(c for name, c in foes.items() if (g in name if g == "Alpha Legion" else name == g))
-        guilds += chip("lvl-chip", "g", g, html_escape(g), False, "" if n else ' disabled title="Aucune attaque capturée contre cette guilde"')
+    outcomes = "".join(chip("lvl-chip", "res", v, label, not v) for v, label in (("", "Toutes"), ("w", "Wins"), ("f", "Finishes"), ("x", "Fails")))
     boards = list(atk["m"])
     count = Counter(r[8] for r in rows if r[8] >= 0)
     maps = chip("map-chip sim-map-chip atk-map-all", "map", "", "<span>Toutes</span>", True)
@@ -1766,10 +1768,9 @@ def _our_attacks_filters(rows, atk, prefix):
                      f'<span>{html_escape(m["name"])}</span><small>{n} att.</small>', False)
     rep = chip("lvl-chip rep-toggle", "rep", "", '<span class="atk-playmark" aria-hidden="true">▶</span> Replays uniquement '
                f'<small>({sum(1 for r in rows if r[11])})</small>', False)
-    return (f'<div class="lvl-filter" role="group" aria-label="Buffs Medicae">{ms}</div>'
-            f'<div class="lvl-filter" role="group" aria-label="Guilde adverse">{guilds}</div>'
-            f'<div class="sim-maps" role="group" aria-label="Filtrer par map">{maps}</div>'
-            f'<div class="lvl-filter rep-filter">{rep}</div>')
+    return (f'<div class="sim-maps" role="group" aria-label="Filtrer par map">{maps}</div>'
+            f'<div class="lvl-filter rep-filter">{rep}</div>'
+            f'<div class="lvl-filter" role="group" aria-label="Résultat">{outcomes}</div>')
 
 
 def render_opponent_map(all_wars, prefix=""):
@@ -1798,8 +1799,7 @@ def render_opponent_map(all_wars, prefix=""):
         opp_idx = next((t for t in result["guilds"] if t != our_idx), None)
         if our_idx is not None:
             war_tag = f'S{w["season"]} G{w["war_number"]}' if w.get("war_number") else f'S{w["season"]}'
-            foe = result["guilds"][opp_idx]["name"] if opp_idx is not None else ""
-            mine = [e for e in result["battle_events"] if e["team"] == our_idx and e.get("defender") and e.get("att_units")]
+            mine = [e for e in result["battle_events"] if e["team"] == our_idx and e.get("defender") and e.get("att_units") and not gone(e["uid"])]
             players_all.update(result["players"])
             our_events.append(mine)
             for e in mine:
@@ -1810,8 +1810,8 @@ def render_opponent_map(all_wars, prefix=""):
                     [aidx("u", u) for u in e["att_units"]], aidx("u", e["att_mow"]) if e["att_mow"] else -1,
                     [aidx("u", u) for u in e["units"]], aidx("u", e["mow"]) if e["mow"] else -1,
                     aidx("z", f'{ZONE_LABELS.get(e["zone"], e["zone"])} · {war_tag}'),
-                    aidx("m", board) if board in MAPS_DB else -1, aidx("g", foe), e.get("rar", ""),
-                    replays.get(f'{e["uid"]}|{e["createdOn"]}', ""), e.get("buffs", {}).get("MS", 0),  # [12]: Medicae buffs on the attack
+                    aidx("m", board) if board in MAPS_DB else -1, -1, e.get("rar", ""),
+                    replays.get(f'{e["uid"]}|{e["createdOn"]}', ""),
                 ]))
         if opp_idx is None or not result["battle_events"] or not boards:
             continue
@@ -1962,7 +1962,8 @@ def build_attacks(result, our_idx, boards, prefix="../"):
             m = MAPS_DB.get(board) if board else None
             mi = idx(maps, board) if m else -1
             pi = idx(players, e["uid"])
-            attackers[e["uid"]] = pi
+            if not (team == our_idx and gone(e["uid"])):
+                attackers[e["uid"]] = pi
             rows.append([
                 pi, TIER_CODE.get(e["tier"], "u"), round(e["adj"]),
                 [idx(units, u) for u in e["att_units"]], idx(units, e["att_mow"]) if e["att_mow"] else -1,
@@ -2122,7 +2123,7 @@ def render_war_page(slug, result, season, outcome=None, active_uids=frozenset(),
     easy_cols = result["easy_cols"]
 
     our_idx = find_team_idx(guilds, OUR_GUILD)
-    our_rows = guild_rows(result, our_idx)
+    our_rows = [r for r in guild_rows(result, our_idx) if not gone(r[2])]
     # War end date next to the result badge -- only for wars with real log
     # timestamps (legacy wars have none, see legacy_ranking.py, where
     # war_end is just a placeholder 0, not an actual date).
@@ -2142,6 +2143,11 @@ def render_war_page(slug, result, season, outcome=None, active_uids=frozenset(),
     has_strategy = any(e.get("defender") for e in result["battle_events"])
     body += "<h2>Détail</h2>" + render_table(our_rows, hard_cols, easy_cols, attacks=has_strategy)
     body += render_war_chronologie_section(result, our_idx, display_names)
+    one = [{"result": result, "slug": slug}]
+    names, averages, win_rate, tokens, buffs, maps_ = compute_wars_averages(one)
+    if averages:
+        body += "<h2>Scores</h2>" + render_average_chart(names, averages, win_rate, tokens, buffs, maps_, *compute_score_distributions(one), active_uids,
+                                                         scope="war", medicae=compute_medicae_reliability(one))
 
     other_tables = []
     for team_idx in sorted(guilds):
@@ -2203,7 +2209,7 @@ def render_season_page(season, wars_in_season, active_uids=frozenset()):
 
     body = f'<div id="table-wrap">{render_history_table(wars_in_season)}</div>' + BAREME_EXPLAIN
     body += '<h2>Scores</h2>'
-    body += render_average_chart(display_names, averages, win_rate, tokens, buffs, maps_, score_display_names, score_distributions, active_uids, scope="season")
+    body += render_average_chart(display_names, averages, win_rate, tokens, buffs, maps_, score_display_names, score_distributions, active_uids, scope="season", medicae=compute_medicae_reliability(wars_in_season))
     body += render_chronologie_section(agg_events, agg_milestones, agg_display_names, relative=True, n_wars=_n_event_wars(wars_in_season))
 
     header_action = ""
@@ -2251,7 +2257,7 @@ def compute_season_averages(seasons):
             hard_cols, easy_cols = result["hard_cols"], result["easy_cols"]
             maps_scored = bool(hard_cols or easy_cols)
             for uid, ps in result["player_stats"].items():
-                if ps["team"] != our_idx:
+                if ps["team"] != our_idx or gone(uid):
                     continue
                 entry = season_stats[uid].setdefault(season, [0.0, 0])
                 entry[0] += ps["pts"]
@@ -2382,10 +2388,29 @@ def render_metric_svg(metric_key, display_names, values, active_uids, fmt, ascen
     )
 
 
+MEDICAE_SUBS = [("", "Tous les jetons"), ("2", "2 Medicae"), ("1", "1 Medicae"), ("0", "0 Medicae")]  # the sub-filter of "Fiabilité"
+
+
+def compute_medicae_reliability(wars_list):
+    """Medicae buffs on the attack ("2" / "1" / "0") -> (uid -> share of those tokens that won or finished, uid -> number of those tokens). Only played tokens of wars
+    with per-battle data count (an unused token has no buff, and the hand-transcribed wars have no battles)."""
+    done, total = defaultdict(lambda: defaultdict(int)), defaultdict(lambda: defaultdict(int))
+    for w in wars_list:
+        result = w["result"]
+        our_idx = find_team_idx(result["guilds"], OUR_GUILD)
+        for e in result["battle_events"]:
+            if e["team"] != our_idx or gone(e["uid"]):
+                continue
+            n = str(e.get("buffs", {}).get("MS", 0))
+            total[n][e["uid"]] += 1
+            done[n][e["uid"]] += 0 if e["fail"] else 1
+    return {n: ({u: done[n][u] / c for u, c in total[n].items()}, dict(total[n])) for n in total}
+
+
 def render_average_chart(
     display_names, averages, win_rate, tokens, buffs, maps_,
     score_display_names, score_distributions,
-    active_uids=frozenset(), scope="global",
+    active_uids=frozenset(), scope="global", medicae=None,
 ):
     """Chip-toggled chart section: "Moyenne" (avg points, shown by default),
     "Scores" (per-player score variance -- median + Q1/Q3 box-plot on a fixed
@@ -2413,11 +2438,10 @@ def render_average_chart(
     if not averages:
         return ""
 
-    moyenne_legend = (
-        "Moyenne des scores cumulés sur la saison"
-        if scope == "season"
-        else "Moyenne des scores cumulés au global"
-    )
+    moyenne_legend = {
+        "war": "Points marqués dans cette guerre",
+        "season": "Moyenne des scores cumulés sur la saison",
+    }.get(scope, "Moyenne des scores cumulés au global")
     scores_legend = "Médiane et quartiles (25%-75%) des scores individuels par bataille"
     legends = {
         "moyenne": moyenne_legend,
@@ -2458,13 +2482,27 @@ def render_average_chart(
     for key, values, fmt, ascending in metrics:
         style = "" if key == "moyenne" else ' style="display:none"'
         svg = render_metric_svg(key, display_names, values, active_uids, fmt, ascending=ascending)
-        charts.append(f'<div class="chart-scroll" data-metric="{key}"{style}>{svg}</div>')
+        ms_attr = ' data-ms=""' if key == "victoire" and medicae else ""
+        charts.append(f'<div class="chart-scroll" data-metric="{key}"{ms_attr}{style}>{svg}</div>')
+
+    subs = ""
+    if medicae:  # "Fiabilité" again, on the tokens played with 2 / 1 / 0 Medicae buffs; the number of tokens follows each name
+        for n, label in MEDICAE_SUBS[1:]:
+            values, counts = medicae.get(n, ({}, {}))
+            names = {u: f"{display_names.get(u, u)} ({counts[u]})" for u in values}
+            svg = render_metric_svg("victoire", names, values, active_uids, lambda v: f"{v * 100:.0f}%", id_suffix=f"-ms{n}")
+            charts.append(f'<div class="chart-scroll" data-metric="victoire" data-ms="{n}" style="display:none">{svg or "<p class=mnone>Aucun jeton joué avec ce buff</p>"}</div>')
+        for n, label in MEDICAE_SUBS:
+            legend = legends["victoire"] if not n else f"Victoire ou finish sur les jetons joués avec {n} buff{'s' if n == '2' else ''} Medicae (entre parenthèses : nombre de jetons)"
+            subs += (f'<button type="button" class="lvl-chip ms-sub" data-ms="{n}" data-legend="{html_escape(legend)}" '
+                     f'aria-pressed="{"false" if n else "true"}">{label}</button>')
+        subs = f'<div class="chart-sub" role="group" aria-label="Buffs Medicae" hidden>{subs}</div>'
 
     scores_svg = render_boxplot_svg(score_display_names, score_distributions, active_uids)
     charts.append(f'<div class="chart-scroll" data-metric="scores" style="display:none">{scores_svg}</div>')
 
     return (
-        f'<div id="chart-wrap" class="chart-wrap"><div class="chips">{chips}</div>'
+        f'<div id="chart-wrap" class="chart-wrap"><div class="chips">{chips}</div>{subs}'
         f'{"".join(charts)}'
         f'<p class="chart-legend">{html_escape(legends["moyenne"])}</p></div>'
     )
@@ -2502,7 +2540,7 @@ def compute_score_distributions(wars_list):
         result = w["result"]
         our_idx = find_team_idx(result["guilds"], OUR_GUILD)
         for uid, ps in result["player_stats"].items():
-            if ps["team"] != our_idx:
+            if ps["team"] != our_idx or gone(uid):
                 continue
             battle_scores = ps.get("scores")
             if battle_scores:
@@ -2627,7 +2665,7 @@ def render_index(seasons, active_uids=frozenset(), war_rank=None):
 
     body = f'<div id="table-wrap">{render_season_average_table(season_numbers, season_stats, display_names, averages, active_uids, war_rank)}</div>' + BAREME_EXPLAIN
     body += '<h2>Scores</h2>'
-    body += render_average_chart(display_names, averages, win_rate, tokens, buffs, maps_, score_display_names, score_distributions, active_uids, scope="global")
+    body += render_average_chart(display_names, averages, win_rate, tokens, buffs, maps_, score_display_names, score_distributions, active_uids, scope="global", medicae=compute_medicae_reliability(all_wars_flat))
     body += render_chronologie_section(agg_events, agg_milestones, agg_display_names, relative=True, n_wars=_n_event_wars(all_wars_flat))
 
     # Guild name sits where the breadcrumb back-link would on other pages --

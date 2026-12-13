@@ -17,15 +17,36 @@
     const activeChip = wrap.querySelector(".chip.active[data-metric]");
     const metric = activeChip ? activeChip.dataset.metric : null;
     const filter = wrap.dataset.activeFilter || "all";
+    const ms = wrap.dataset.ms || "";  // "Fiabilité" sub-filter: all tokens, or those with 2 / 1 / 0 Medicae buffs
+    const sub = wrap.querySelector(".chart-sub");
+    if (sub) sub.hidden = metric !== "victoire";
     wrap.querySelectorAll(".chart-scroll[data-metric]").forEach(function (el) {
       const matchesMetric = el.dataset.metric === metric;
       const matchesFilter = !el.dataset.activeFilter || el.dataset.activeFilter === filter;
-      el.style.display = matchesMetric && matchesFilter ? "" : "none";
+      const matchesMs = !("ms" in el.dataset) || el.dataset.ms === ms;
+      el.style.display = matchesMetric && matchesFilter && matchesMs ? "" : "none";
     });
   }
   window.showMatchingScroll = showMatchingScroll;
 
+  function setLegend(wrap) {
+    const legend = wrap.querySelector(".chart-legend");
+    const chip = wrap.querySelector(".chip.active[data-metric]");
+    if (!legend || !chip) return;
+    const sub = chip.dataset.metric === "victoire" && wrap.querySelector('.ms-sub[aria-pressed="true"]');
+    legend.textContent = (sub || chip).dataset.legend || "";
+  }
+
   document.addEventListener("click", function (e) {
+    const sub = e.target.closest(".ms-sub");
+    if (sub) {
+      const box = sub.closest(".chart-wrap");
+      box.dataset.ms = sub.dataset.ms;
+      box.querySelectorAll(".ms-sub").forEach(function (b) { b.setAttribute("aria-pressed", String(b === sub)); });
+      showMatchingScroll(box);
+      setLegend(box);
+      return;
+    }
     const chip = e.target.closest(".chip[data-metric]");
     if (!chip) return;
     const wrap = chip.closest(".chart-wrap");
@@ -34,7 +55,6 @@
       c.classList.toggle("active", c === chip);
     });
     showMatchingScroll(wrap);
-    const legend = wrap.querySelector(".chart-legend");
-    if (legend) legend.textContent = chip.dataset.legend || "";
+    setLegend(wrap);
   });
 })();

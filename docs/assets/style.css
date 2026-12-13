@@ -123,6 +123,8 @@ ul { line-height: 1.8; }
 .chip.active { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .chart-legend { margin: -1.2rem 0 2rem; font-size: 0.8rem; color: var(--text-muted); }
 .chart-scroll { overflow-x: auto; margin-bottom: 2rem; }
+.chart-sub { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0 0 0.9rem; }
+.chart-sub[hidden] { display: none; }
 .chart-value { font-size: 9px; fill: var(--text); text-anchor: middle; }
 .chart-label { font-size: 10px; fill: var(--text); text-anchor: end; }
 .chart-axis-label { font-size: 9px; fill: var(--text-muted); text-anchor: end; }
@@ -3023,11 +3025,10 @@ body[data-page="replay"]::before {
 .opp-one { grid-template-columns: minmax(0, 1fr); }
 .attacks-block.attacks-plain { display: block; }
 .attacks-plain .lvl-filter { margin: 0 0 0.7rem; }
-.attacks-plain .lvl-chip:disabled { opacity: 0.45; cursor: not-allowed; }
 .attacks-plain .sim-maps { margin: 0 0 0.7rem; }
-.attacks-plain .sim-map-chip { width: 6.4rem; flex: none; }
+.attacks-plain .sim-map-chip { flex: none; }
 .attacks-plain .atk-map-all { justify-content: center; }
-@media (max-width: 700px) { .attacks-plain .sim-maps { flex-wrap: nowrap; overflow-x: auto; } }
+@media (max-width: 700px) { .attacks-plain .sim-maps { flex-wrap: nowrap; overflow-x: auto; } .attacks-plain .sim-map-chip { width: 6.4rem; } }
 .opp-one .battlefield-grid { grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); }
 .opp-chip { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.25rem 0.8rem 0.25rem 0.35rem; font-size: 0.85rem; text-decoration: none; }
 .opp-chip .oc-name { white-space: nowrap; }
@@ -3063,7 +3064,7 @@ body[data-page="replay"]::before {
 .sim-hint { margin: -0.3rem 0 0.8rem; color: var(--text-muted); font-size: 0.85rem; }
 .sim-sub { margin: 1rem 0 0.4rem; font-size: 0.9rem; color: var(--text-muted); font-weight: 600; }
 .sim-maps { display: flex; flex-wrap: wrap; gap: 0.6rem; }
-.sim-map-chip { flex-direction: column; align-items: stretch; gap: 0.3rem; width: 8.4rem; padding: 0.3rem 0.3rem 0.4rem; }
+.sim-map-chip { flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 0.3rem; width: 8.4rem; padding: 0.3rem 0.3rem 0.4rem; }  /* from the top: the pictures of a row stay level when a name takes two lines */
 .sim-map-chip .sim-map-art { display: block; aspect-ratio: 1; overflow: hidden; border-radius: 6px; background: var(--table-header-bg); }
 .sim-map-chip .map-chip-img { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 0; transform: scale(1.14); }  /* the maps' ragged edges are cropped: the art fills its square */
 .sim-map-chip span { font-size: 0.78rem; font-weight: 600; text-align: center; }
