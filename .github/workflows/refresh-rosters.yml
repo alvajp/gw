@@ -12,7 +12,6 @@ on:
 
 permissions:
   contents: write
-  pages: write
 
 concurrency:
   group: refresh-rosters
@@ -84,5 +83,4 @@ jobs:
           else
             git commit -m "Refresh rosters (automatic)"
             git push
-            gh api -X POST "repos/${{ github.repository }}/pages/builds" >/dev/null 2>&1 || true
           fi
