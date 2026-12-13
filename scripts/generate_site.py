@@ -86,7 +86,15 @@ def _load_maps_db():
     if not os.path.exists(path):
         return {}
     with open(path, encoding="utf-8") as f:
-        return json.load(f)["maps"]
+        maps = json.load(f)["maps"]
+    # the image's address carries its content's hash: a redrawn map is fetched again instead of served from the browser's cache
+    import hashlib
+    for m in maps.values():
+        image = os.path.join(ROOT, "docs", m["image"])
+        if os.path.isfile(image):
+            with open(image, "rb") as f:
+                m["image"] += "?v=" + hashlib.sha256(f.read()).hexdigest()[:8]
+    return maps
 
 
 MAPS_DB = _load_maps_db()
@@ -1388,12 +1396,13 @@ def _unit_img(uid, prefix, mow=False):
 TIER_CODE = {"win": "w", "finish": "f", "fail": "x"}
 
 
-def _attacks_attr(events):
+def _attacks_attr(events, others=()):
     """data-attacks value for a clickable defense row: every attack thrown at
     that defense, as [attacker uid, outcome code, score, lineup, MoW] (read by
-    defense-filter.js)."""
+    defense-filter.js). others: (where, victory) pairs against the same lineup elsewhere, listed apart; theirs also carry that place and that lineup's order."""
     raw = json.dumps(
-        [[e["uid"], TIER_CODE.get(e["tier"], "u"), round(e["adj"]), e["att_units"], e["att_mow"]] for e in events],
+        [[e["uid"], TIER_CODE.get(e["tier"], "u"), round(e["adj"]), e["att_units"], e["att_mow"]] for e in events]
+        + [[e["uid"], "w", round(e["adj"]), e["att_units"], e["att_mow"], where, e["units"]] for where, e in others],
         separators=(",", ":"), ensure_ascii=False,
     )
     return html_escape(raw).replace(chr(34), "&quot;")
@@ -1554,63 +1563,105 @@ def _buff_list(buffs):
     return f'<ul class="buff-list">{items}</ul>' if items else '<span class="buff-none">aucun</span>'
 
 
+SAME_DEFENSE_WINS = 10  # victories against the same lineup elsewhere listed in a row's dialog (the best ones: they weigh on the page)
+
+
+def _same_defense_wins(all_wars):
+    """(boardId, lineup, machine of war) -> [(where, event)]: every victory against that lineup on that map, in any war and whoever defended it, the best first. A lineup is a
+    set of units: the hexes they stood on may differ."""
+    wins, players = defaultdict(list), {}
+    for w in all_wars:
+        result = w["result"]
+        boards = result.get("boards") or {}
+        our_idx = find_team_idx(result["guilds"], OUR_GUILD)
+        war_tag = f'S{w["season"]} G{w["war_number"]}' if w.get("war_number") else f'S{w["season"]}'
+        for e in result["battle_events"]:
+            board = boards.get(e.get("zone"))
+            if not board or e["tier"] != "win" or not e.get("defender") or not e.get("att_units") or (e["team"] == our_idx and gone(e["uid"])):
+                continue
+            players.update(result["players"])
+            who = result["players"].get(e["defender"], {}).get("displayName", e["defender"])
+            wins[(board, tuple(sorted(e["units"])), e["mow"])].append((f"{war_tag} · contre {who}", e))
+    for found in wins.values():
+        found.sort(key=lambda x: (-x[1]["adj"], -x[1]["createdOn"]))
+    return wins, players
+
+
 def render_defense_by_map(all_wars, prefix=""):
-    """Index-page section: for every map (board), the best defensive teams
-    seen across all captured wars (ours and the combined opponents') -- lowest mean score conceded first -- with
-    the zone buffs each one had on it. Every map is a <details>; the one with
-    the most data opens by default. Maps only known for the 6 tracked names in
-    older wars (see war_boards) simply have fewer entries."""
+    """The Défenses page: one section per defending guild, ours first then the combined opponents (anchors at the side jump to them, like on the Attaques page). In each, for every
+    map (board), the guild's best defensive teams seen across all captured wars -- lowest mean score conceded first -- with the zone buffs each one had on it. Every map is a
+    <details>; the one with the most data opens by default. A row opens the attacks thrown at it, then the victories against the same lineup elsewhere (_same_defense_wins)."""
     by_board = compute_defense_by_map(all_wars)
     if not by_board:
         return '<div id="defense-map-wrap"></div>', [], {}
-    order = sorted(by_board, key=lambda b: -len(by_board[b]))
-    blocks = []
-    shown_attacks, all_players = [], {}
-    for i, board in enumerate(order):
-        m = MAPS_DB.get(board)
-        if not m:
-            continue
-        rows = sorted(by_board[board], key=lambda r: (r["avg"], -r["n"]))[:BEST_PER_MAP_MAX]
+    wins, win_players = _same_defense_wins(all_wars)
+    by_guild = defaultdict(lambda: defaultdict(list))
+    for board, rows in by_board.items():
         for r in rows:
-            shown_attacks.append(r["attacks"])
-            all_players.update(r["players"])
-        diff = {"hard": "+2", "easy": "+0,5"}.get(m.get("difficulty"), "")
-        badge = f'<span class="map-bonus">{diff}&nbsp;pts</span>' if diff else ""
-        trs = []
-        for ri, r in enumerate(rows):
-            comp = "".join(_unit_img(u, prefix) for u in r["units"])
-            if r["mow"]:
-                comp += _unit_img(r["mow"], prefix, mow=True)
-            wr = r["war"]
-            label = f'S{wr["season"]}&nbsp;G{wr["war_number"]}' if wr.get("war_number") else f'S{wr["season"]}'
-            trs.append(
-                f'<tr{" hidden" if ri >= BEST_PER_MAP else ""} tabindex="0" data-rar="{r.get("rar", "")}" data-attacks="{_attacks_attr(r["attacks"])}" data-map="{prefix}{m["image"]}" data-map-name="{html_escape(m["name"])}" '
-                f'data-zone="{html_escape(ZONE_LABELS.get(r["zone"], r["zone"]))}" data-war="{html_escape(r["guild"])} · {label}"><td>{html_escape(r["player"])}</td>'
-                f'<td class="guild">{html_escape(r["guild"])}<small>{label} · {ZONE_LABELS.get(r["zone"], r["zone"])}{zone_tier_html(ZONE_LABELS.get(r["zone"], r["zone"]))}</small></td>'
-                f'<td class="comp">{comp}</td><td>{r["n"]}</td><td>{r["avg"]:.0f}</td>'
-                f'<td>{r["fail_rate"] * 100:.0f}&nbsp;%</td><td class="buffs">{_buff_list(r["buffs"])}</td></tr>'
+            by_guild[r["guild"]][board].append(r)
+    foes = sorted((g for g in by_guild if g != OUR_GUILD_LABEL), key=lambda g: (guild_number(g) or 99, g))
+    ordered = ([OUR_GUILD_LABEL] if OUR_GUILD_LABEL in by_guild else []) + foes
+    shown_attacks, all_players = [], dict(win_players)
+    navs, sections = [], []
+    for guild in ordered:
+        guild_boards = by_guild[guild]
+        blocks = []
+        order = sorted((b for b in guild_boards if b in MAPS_DB), key=lambda b: -len(guild_boards[b]))
+        for i, board in enumerate(order):
+            m = MAPS_DB[board]
+            rows = sorted(guild_boards[board], key=lambda r: (r["avg"], -r["n"]))[:BEST_PER_MAP_MAX]
+            for r in rows:
+                own = {id(e) for e in r["attacks"]}
+                r["others"] = [(where, e) for where, e in wins.get((board, tuple(sorted(r["units"])), r["mow"]), []) if id(e) not in own][:SAME_DEFENSE_WINS]
+                shown_attacks.append(r["attacks"])
+                shown_attacks.append([e for _, e in r["others"]])
+                all_players.update(r["players"])
+            diff = {"hard": "+2", "easy": "+0,5"}.get(m.get("difficulty"), "")
+            badge = f'<span class="map-bonus">{diff}&nbsp;pts</span>' if diff else ""
+            trs = []
+            for ri, r in enumerate(rows):
+                comp = "".join(_unit_img(u, prefix) for u in r["units"])
+                if r["mow"]:
+                    comp += _unit_img(r["mow"], prefix, mow=True)
+                wr = r["war"]
+                label = f'S{wr["season"]}&nbsp;G{wr["war_number"]}' if wr.get("war_number") else f'S{wr["season"]}'
+                trs.append(
+                    f'<tr{" hidden" if ri >= BEST_PER_MAP else ""} tabindex="0" data-rar="{r.get("rar", "")}" data-attacks="{_attacks_attr(r["attacks"], r["others"])}" data-map="{prefix}{m["image"]}" data-map-name="{html_escape(m["name"])}" '
+                    f'data-zone="{html_escape(ZONE_LABELS.get(r["zone"], r["zone"]))}" data-war="{html_escape(r["guild"])} · {label}"><td>{html_escape(r["player"])}</td>'
+                    f'<td class="guild">{html_escape(r["guild"])}<small>{label} · {ZONE_LABELS.get(r["zone"], r["zone"])}{zone_tier_html(ZONE_LABELS.get(r["zone"], r["zone"]))}</small></td>'
+                    f'<td class="comp">{comp}</td><td>{r["n"]}</td><td>{r["avg"]:.0f}</td>'
+                    f'<td>{r["fail_rate"] * 100:.0f}&nbsp;%</td><td class="buffs">{_buff_list(r["buffs"])}</td></tr>'
+                )
+            head = (
+                '<tr><th>Joueur</th><th class="guild">Guilde</th><th class="comp">Composition</th>'
+                '<th>Tokens</th><th>Score moy.</th><th>Échec</th><th class="buffs">Buffs</th></tr>'
             )
-        head = (
-            '<tr><th>Joueur</th><th class="guild">Guilde</th><th class="comp">Composition</th>'
-            '<th>Tokens</th><th>Score moy.</th><th>Échec</th><th class="buffs">Buffs</th></tr>'
-        )
-        extra = len(rows) - BEST_PER_MAP
-        more = (
-            f'<button type="button" class="defense-more" aria-expanded="false" aria-label="Afficher les {extra} autres" '
-            f'data-extra="{extra}"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">'
-            '<polyline points="6 9 12 15 18 9" fill="none" stroke="currentColor" stroke-width="2" '
-            'stroke-linecap="round" stroke-linejoin="round"/></svg></button>'
-        ) if extra > 0 else ""
-        blocks.append(
-            f'<details class="map-defense defense-block"{" open" if i == 0 else ""}><summary>'
-            f'<img class="map-thumb" src="{prefix}{m["image"]}" alt="" loading="lazy">'
-            f'<span class="map-name">{html_escape(m["name"])}</span>{badge}'
-            f'<span class="map-count">{len(by_board[board])} défense{"s" if len(by_board[board]) > 1 else ""}</span></summary>'
-            f'<div class="table-scroll"><table class="defense-table"><thead>{head}</thead><tbody>{"".join(trs)}</tbody></table></div>'
-            + more + "</details>"
-        )
+            extra = len(rows) - BEST_PER_MAP
+            more = (
+                f'<button type="button" class="defense-more" aria-expanded="false" aria-label="Afficher les {extra} autres" '
+                f'data-extra="{extra}"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">'
+                '<polyline points="6 9 12 15 18 9" fill="none" stroke="currentColor" stroke-width="2" '
+                'stroke-linecap="round" stroke-linejoin="round"/></svg></button>'
+            ) if extra > 0 else ""
+            blocks.append(
+                f'<details class="map-defense defense-block"{" open" if i == 0 else ""}><summary>'
+                f'<img class="map-thumb" src="{prefix}{m["image"]}" alt="" loading="lazy">'
+                f'<span class="map-name">{html_escape(m["name"])}</span>{badge}'
+                f'<span class="map-count">{len(guild_boards[board])} défense{"s" if len(guild_boards[board]) > 1 else ""}</span></summary>'
+                f'<div class="table-scroll"><table class="defense-table"><thead>{head}</thead><tbody>{"".join(trs)}</tbody></table></div>'
+                + more + "</details>"
+            )
+        ours = guild == OUR_GUILD_LABEL
+        slug = "opp-us" if ours else f"opp-{foes.index(guild)}-" + re.sub(r"[^a-z0-9]+", "-", guild.lower()).strip("-")
+        mark = '<span class="oc-mark"></span>' if ours else guild_badge(guild, prefix)
+        title = "Nos défenses" if ours else f"Défenses de {guild}"
+        navs.append(f'<a class="map-chip ns-chip opp-chip" data-boss="{slug}" href="#{slug}" title="{html_escape(title if ours else guild)}">{mark}'
+                    f'<span class="oc-name">{html_escape(guild)}</span></a>')
+        sections.append(f'<section class="ns-boss opp-section" id="{slug}" data-boss="{slug}"><h2 class="opp-title">{mark}{html_escape(title)}</h2>' + "".join(blocks) + "</section>")
+    nav = '<nav class="map-filter ns-filter opp-nav" aria-label="Aller à une guilde">' + "".join(navs) + "</nav>"
     return (
-        '<div id="defense-map-wrap"><h2>Meilleures défenses par map</h2>' + "".join(blocks) + '</div>'
+        f'<div id="defense-map-wrap"><div class="ns-view" data-view="cur">{nav}{"".join(sections)}</div>'
+        f'<script src="{prefix}assets/saison-prochaine.js?v={ASSETS_VERSION}"></script></div>'
     ), shown_attacks, all_players
 
 
@@ -2818,7 +2869,7 @@ def render_simulation_board_page():
 def render_defenses_page(all_wars):
     """docs/defenses.html (War > Défenses): for every map, the best defensive teams seen over all captured wars."""
     by_map_html, by_map_events, by_map_players = render_defense_by_map(all_wars)
-    body = by_map_html.replace("<h2>Meilleures défenses par map</h2>", "", 1) + _defense_modal_html(by_map_events, by_map_players, "")
+    body = by_map_html + _defense_modal_html(by_map_events, by_map_players, "")
     html = render_page(
         nav_active="defenses", page_kind="strategy", title="Défenses", asset_prefix="", body=body,
         back_link=back_link_html("war.html", "War"), title_class="hero-title", header_extra="", header_action="",

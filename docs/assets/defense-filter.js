@@ -98,15 +98,19 @@
       '<span class="dm-def-zone">' + zoneHtml + '</span>' +
       '<span class="dm-def-comp">' + cells[2].innerHTML + '</span></div>';
 
-    modal.querySelector(".dm-body").innerHTML = attacks.map(function (a) {
+    // a[5] / a[6]: a victory against the same lineup elsewhere (where it happened, and the order its units stood in)
+    const row = function (a) {
       const o = OUTCOME[a[1]] || OUTCOME.u;
       const comp = a[3].map(function (u) { return portrait(u, false); }).join("") + (a[4] ? portrait(a[4], true) : "");
-      return '<div class="dm-row"' + plAttrs(mapImg && mapImg.getAttribute("src"), a[3], defIds, a[4], defMow) + '>' +
-        '<span class="dm-player">' + esc(names[a[0]] || a[0]) + '</span>' +
+      return '<div class="dm-row"' + plAttrs(tr.dataset.map || (mapImg && mapImg.getAttribute("src")), a[3], a[6] || defIds, a[4], defMow) + '>' +
+        '<span class="dm-player">' + esc(names[a[0]] || a[0]) + (a[5] ? "<small>" + esc(a[5]) + "</small>" : "") + '</span>' +
         '<span class="dm-comp" data-rar="' + esc(tr.dataset.rar || "") + '">' + comp + '</span>' +
         '<span class="dm-result ' + o[1] + '">' + o[0] + '</span>' +
         '<span class="dm-score">' + a[2] + '</span></div>';
-    }).join("");
+    };
+    const others = attacks.filter(function (a) { return a[5]; });
+    modal.querySelector(".dm-body").innerHTML = attacks.filter(function (a) { return !a[5]; }).map(row).join("") +
+      (others.length ? '<div class="dm-more">Meilleurs wins contre la même défense, ailleurs <span class="dm-count">' + others.length + "</span></div>" + others.map(row).join("") : "");
     if (modal.showModal) modal.showModal(); else modal.setAttribute("open", "");
     holdHeight(modal);
   }
