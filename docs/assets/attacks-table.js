@@ -42,15 +42,22 @@
       const tbody = block.querySelector("tbody");
       const byGuild = block.dataset.filter === "g";
 
-      let medicae = "";  // our section of the Attaques page: "" (all) or the number of Medicae buffs on the attack
+      // Our section of the Attaques page: the filter lines ("" = all), combined.
+      const filters = { ms: "", g: "", map: "", rep: false };
       let current = null;
+      function keep(r) {
+        const guild = d.g ? d.g[r[9]] || "" : "";
+        return (filters.ms === "" || String(r[12]) === filters.ms) &&
+          (filters.g === "" || (filters.g === "Alpha Legion" ? guild.indexOf(filters.g) >= 0 : guild === filters.g)) &&
+          (filters.map === "" || String(r[8]) === filters.map) && (!filters.rep || !!r[11]);
+      }
 
       // Exactly one player is shown at a time; rows are built only for that player.
       function show(p) {
         current = p;
         const chosen = byGuild ? chosenGuilds(block) : null;
         tbody.innerHTML = rows.filter(function (r) {
-          return String(r[0]) === p && (!byGuild || chosen.indexOf(d.g[r[9]]) >= 0) && (medicae === "" || String(r[12]) === medicae);
+          return String(r[0]) === p && (!byGuild || chosen.indexOf(d.g[r[9]]) >= 0) && keep(r);
         }).map(function (r) {
           const o = OUTCOME[r[1]] || OUTCOME.u;
           const map = r[8] >= 0 ? d.m[r[8]] : null;
@@ -65,16 +72,31 @@
             '<td class="a-score ' + o[1] + '" title="' + o[0] + '">' + (r[11] ? '<a class="atk-playlink" href="' + d.r + "r/" + r[11] + '.html" title="Voir le replay"><span class="atk-playmark" aria-label="Replay disponible">▶</span></a>' : "") + r[2] + "</td>" +
             '<td class="a-map">' + mapHtml + "</td></tr>";
         }).join("");
-        if (!tbody.innerHTML && medicae !== "") tbody.innerHTML = '<tr><td colspan="4">Aucune attaque avec ce filtre</td></tr>';
       }
 
-      const msChips = block.querySelectorAll(".ms-chip");
-      msChips.forEach(function (chip) {
-        chip.addEventListener("click", function () {
-          medicae = chip.dataset.ms;
-          msChips.forEach(function (c) { c.setAttribute("aria-pressed", String(c === chip)); });
-          if (current !== null) show(current);
-        });
+      // A filter changed: only the players who have such an attack keep their pill; the one shown stays if it can, else the first one.
+      function applyFilters() {
+        const who = {};
+        rows.forEach(function (r) { if (keep(r)) who[r[0]] = true; });
+        const chips = Array.prototype.slice.call(block.querySelectorAll(".attacks-chips .chip"));
+        chips.forEach(function (c) { c.hidden = !who[c.dataset.p]; });
+        const act = chips.filter(function (c) { return !c.hidden && c.dataset.p === current; })[0] || chips.filter(function (c) { return !c.hidden; })[0];
+        chips.forEach(function (c) { c.classList.toggle("active", c === act); });
+        if (act) show(act.dataset.p);
+        else tbody.innerHTML = '<tr><td colspan="4">Aucune attaque avec ces filtres</td></tr>';
+      }
+      block.addEventListener("click", function (e) {
+        const btn = e.target.closest("button[data-f]");
+        if (!btn) return;
+        const f = btn.dataset.f;
+        if (f === "rep") {
+          filters.rep = !filters.rep;
+          btn.setAttribute("aria-pressed", String(filters.rep));
+        } else {
+          filters[f] = btn.dataset.v;
+          block.querySelectorAll('button[data-f="' + f + '"]').forEach(function (c) { c.setAttribute("aria-pressed", String(c === btn)); });
+        }
+        applyFilters();
       });
 
       // With guild chips: only the players who met a chosen guild get a pill; the first visible one is selected.

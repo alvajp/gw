@@ -12,7 +12,7 @@ import os
 import re
 import shutil
 import sys
-from collections import defaultdict
+from collections import defaultdict, Counter
 
 sys.path.insert(0, os.path.dirname(__file__))
 from ranking import compute_ranking
@@ -1743,6 +1743,35 @@ def _is_combined_opponent(name):
     return name in COMBINED_OPPONENTS or "Alpha Legion" in name
 
 
+def _our_attacks_filters(rows, atk, prefix):
+    """The filter lines of "Nos attaques" (Attaques page), applied by attacks-table.js: Medicae buffs, the big opponent guilds, the map (chips like the Simulation page's)
+    and "with a replay" (like the Metas page). rows are the attack rows of that section (see render_opponent_map), atk the lookup tables they index."""
+    def chip(cls, f, v, label, pressed, extra=""):
+        return f'<button type="button" class="{cls}" data-f="{f}" data-v="{html_escape(v)}" aria-pressed="{"true" if pressed else "false"}"{extra}>{label}</button>'
+
+    ms = "".join(chip("lvl-chip", "ms", v, label, not v)
+                 for v, label in (("", "Toutes"), ("2", "2 buffs Medicae"), ("1", "1 buff Medicae"), ("0", "0 buff Medicae")))
+    guild_names = list(atk["g"])
+    foes = Counter(guild_names[r[9]] for r in rows)
+    guilds = chip("lvl-chip", "g", "", "Toutes", True)
+    for g in sorted(GUILD_NUMBERS, key=GUILD_NUMBERS.get):
+        n = sum(c for name, c in foes.items() if (g in name if g == "Alpha Legion" else name == g))
+        guilds += chip("lvl-chip", "g", g, html_escape(g), False, "" if n else ' disabled title="Aucune attaque capturée contre cette guilde"')
+    boards = list(atk["m"])
+    count = Counter(r[8] for r in rows if r[8] >= 0)
+    maps = chip("map-chip sim-map-chip atk-map-all", "map", "", "<span>Toutes</span>", True)
+    for i, n in count.most_common():
+        m = MAPS_DB[boards[i]]
+        maps += chip("map-chip sim-map-chip", "map", str(i), f'<span class="sim-map-art"><img class="map-chip-img" src="{prefix}{m["image"]}" alt="" loading="lazy"></span>'
+                     f'<span>{html_escape(m["name"])}</span><small>{n} att.</small>', False)
+    rep = chip("lvl-chip rep-toggle", "rep", "", '<span class="atk-playmark" aria-hidden="true">▶</span> Replays uniquement '
+               f'<small>({sum(1 for r in rows if r[11])})</small>', False)
+    return (f'<div class="lvl-filter" role="group" aria-label="Buffs Medicae">{ms}</div>'
+            f'<div class="lvl-filter" role="group" aria-label="Guilde adverse">{guilds}</div>'
+            f'<div class="sim-maps" role="group" aria-label="Filtrer par map">{maps}</div>'
+            f'<div class="lvl-filter rep-filter">{rep}</div>')
+
+
 def render_opponent_map(all_wars, prefix=""):
     """The Attaques page (was "Stratégie"), "Contre les meilleurs": our defenses and what the opponents' attackers did against them, combined over every war against the COMBINED_OPPONENTS.
     One section per opponent guild (anchors at the side jump to them, like the boss anchors of the Saisons page), each with the grid of our maps: under a map, one button per
@@ -1769,6 +1798,7 @@ def render_opponent_map(all_wars, prefix=""):
         opp_idx = next((t for t in result["guilds"] if t != our_idx), None)
         if our_idx is not None:
             war_tag = f'S{w["season"]} G{w["war_number"]}' if w.get("war_number") else f'S{w["season"]}'
+            foe = result["guilds"][opp_idx]["name"] if opp_idx is not None else ""
             mine = [e for e in result["battle_events"] if e["team"] == our_idx and e.get("defender") and e.get("att_units")]
             players_all.update(result["players"])
             our_events.append(mine)
@@ -1780,7 +1810,7 @@ def render_opponent_map(all_wars, prefix=""):
                     [aidx("u", u) for u in e["att_units"]], aidx("u", e["att_mow"]) if e["att_mow"] else -1,
                     [aidx("u", u) for u in e["units"]], aidx("u", e["mow"]) if e["mow"] else -1,
                     aidx("z", f'{ZONE_LABELS.get(e["zone"], e["zone"])} · {war_tag}'),
-                    aidx("m", board) if board in MAPS_DB else -1, -1, e.get("rar", ""),
+                    aidx("m", board) if board in MAPS_DB else -1, aidx("g", foe), e.get("rar", ""),
                     replays.get(f'{e["uid"]}|{e["createdOn"]}', ""), e.get("buffs", {}).get("MS", 0),  # [12]: Medicae buffs on the attack
                 ]))
         if opp_idx is None or not result["battle_events"] or not boards:
@@ -1872,13 +1902,10 @@ def render_opponent_map(all_wars, prefix=""):
             f'<button type="button" class="chip{" active" if n == 0 else ""}" data-p="{atk["p"][uid]}">{html_escape(name)}</button>'
             for n, (uid, name) in enumerate(sorted(our_attackers.items(), key=lambda kv: kv[1].lower()))
         )
-        ms = "".join(
-            f'<button type="button" class="lvl-chip ms-chip" data-ms="{v}" aria-pressed="{"true" if not v else "false"}">{label}</button>'
-            for v, label in (("", "Tous"), ("2", "2 buffs Medicae"), ("1", "1 buff Medicae"), ("0", "0 buff Medicae"))
-        )
+        filters = _our_attacks_filters([row for _, row in our_rows], atk, prefix)
         sections.append(
             f'<section class="ns-boss opp-section" id="opp-us" data-boss="opp-us"><h2 class="opp-title">{our_mark}Nos attaques</h2>'
-            f'<div class="attacks-block attacks-plain" data-team="1"><div class="lvl-filter ms-filter" role="group" aria-label="Buffs Medicae">{ms}</div>'
+            f'<div class="attacks-block attacks-plain" data-team="1">{filters}'
             f'<div class="chips attacks-chips timeline-player-chips">{pills}</div>'
             '<div class="attacks-scroll"><table class="attacks-table"><thead><tr><th class="a-comp">Attaque</th><th class="a-def">Contre</th>'
             '<th class="a-score">Score</th><th class="a-map">Map</th></tr></thead><tbody></tbody></table></div></div></section>'
