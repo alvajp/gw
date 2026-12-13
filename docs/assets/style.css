@@ -494,8 +494,6 @@ dialog.defense-modal::backdrop { background: rgba(0, 0, 0, 0.55); }
 .strategy-btn:hover { transform: translateY(-1px); box-shadow: 0 0 0 2px var(--team-us); }
 /* Defender modal: "Toutes / Ligne 1..5" pills filtering the attacks below (defense-filter.js). */
 .dm-row[hidden] { display: none; }
-.dm-more { padding: 0.6rem 0.8rem; font-weight: 600; font-size: 0.85rem; color: var(--text-muted); background: var(--table-header-bg); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
-.dm-player small { display: block; font-size: 0.72rem; font-weight: 400; color: var(--text-muted); }
 /* ---- polish: inline arrows, hover states ---- */
 .arrow { vertical-align: -2px; flex: none; }
 header a .arrow { margin-right: 0.4rem; }

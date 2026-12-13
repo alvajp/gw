@@ -1396,13 +1396,12 @@ def _unit_img(uid, prefix, mow=False):
 TIER_CODE = {"win": "w", "finish": "f", "fail": "x"}
 
 
-def _attacks_attr(events, others=()):
+def _attacks_attr(events):
     """data-attacks value for a clickable defense row: every attack thrown at
     that defense, as [attacker uid, outcome code, score, lineup, MoW] (read by
-    defense-filter.js). others: (where, victory) pairs against the same lineup elsewhere, listed apart; theirs also carry that place and that lineup's order."""
+    defense-filter.js)."""
     raw = json.dumps(
-        [[e["uid"], TIER_CODE.get(e["tier"], "u"), round(e["adj"]), e["att_units"], e["att_mow"]] for e in events]
-        + [[e["uid"], "w", round(e["adj"]), e["att_units"], e["att_mow"], where, e["units"]] for where, e in others],
+        [[e["uid"], TIER_CODE.get(e["tier"], "u"), round(e["adj"]), e["att_units"], e["att_mow"]] for e in events],
         separators=(",", ":"), ensure_ascii=False,
     )
     return html_escape(raw).replace(chr(34), "&quot;")
@@ -1563,45 +1562,20 @@ def _buff_list(buffs):
     return f'<ul class="buff-list">{items}</ul>' if items else '<span class="buff-none">aucun</span>'
 
 
-SAME_DEFENSE_WINS = 10  # victories against the same lineup elsewhere listed in a row's dialog (the best ones: they weigh on the page)
-
-
-def _same_defense_wins(all_wars):
-    """(boardId, lineup, machine of war) -> [(where, event)]: every victory against that lineup on that map, in any war and whoever defended it, the best first. A lineup is a
-    set of units: the hexes they stood on may differ."""
-    wins, players = defaultdict(list), {}
-    for w in all_wars:
-        result = w["result"]
-        boards = result.get("boards") or {}
-        our_idx = find_team_idx(result["guilds"], OUR_GUILD)
-        war_tag = f'S{w["season"]} G{w["war_number"]}' if w.get("war_number") else f'S{w["season"]}'
-        for e in result["battle_events"]:
-            board = boards.get(e.get("zone"))
-            if not board or e["tier"] != "win" or not e.get("defender") or not e.get("att_units") or (e["team"] == our_idx and gone(e["uid"])):
-                continue
-            players.update(result["players"])
-            who = result["players"].get(e["defender"], {}).get("displayName", e["defender"])
-            wins[(board, tuple(sorted(e["units"])), e["mow"])].append((f"{war_tag} · contre {who}", e))
-    for found in wins.values():
-        found.sort(key=lambda x: (-x[1]["adj"], -x[1]["createdOn"]))
-    return wins, players
-
-
 def render_defense_by_map(all_wars, prefix=""):
     """The Défenses page: one section per defending guild, ours first then the combined opponents (anchors at the side jump to them, like on the Attaques page). In each, for every
     map (board), the guild's best defensive teams seen across all captured wars -- lowest mean score conceded first -- with the zone buffs each one had on it. Every map is a
-    <details>; the one with the most data opens by default. A row opens the attacks thrown at it, then the victories against the same lineup elsewhere (_same_defense_wins)."""
+    <details>; the one with the most data opens by default. A row opens every attack thrown at that defense during its war."""
     by_board = compute_defense_by_map(all_wars)
     if not by_board:
         return '<div id="defense-map-wrap"></div>', [], {}
-    wins, win_players = _same_defense_wins(all_wars)
     by_guild = defaultdict(lambda: defaultdict(list))
     for board, rows in by_board.items():
         for r in rows:
             by_guild[r["guild"]][board].append(r)
     foes = sorted((g for g in by_guild if g != OUR_GUILD_LABEL), key=lambda g: (guild_number(g) or 99, g))
     ordered = ([OUR_GUILD_LABEL] if OUR_GUILD_LABEL in by_guild else []) + foes
-    shown_attacks, all_players = [], dict(win_players)
+    shown_attacks, all_players = [], {}
     navs, sections = [], []
     for guild in ordered:
         guild_boards = by_guild[guild]
@@ -1611,10 +1585,7 @@ def render_defense_by_map(all_wars, prefix=""):
             m = MAPS_DB[board]
             rows = sorted(guild_boards[board], key=lambda r: (r["avg"], -r["n"]))[:BEST_PER_MAP_MAX]
             for r in rows:
-                own = {id(e) for e in r["attacks"]}
-                r["others"] = [(where, e) for where, e in wins.get((board, tuple(sorted(r["units"])), r["mow"]), []) if id(e) not in own][:SAME_DEFENSE_WINS]
                 shown_attacks.append(r["attacks"])
-                shown_attacks.append([e for _, e in r["others"]])
                 all_players.update(r["players"])
             diff = {"hard": "+2", "easy": "+0,5"}.get(m.get("difficulty"), "")
             badge = f'<span class="map-bonus">{diff}&nbsp;pts</span>' if diff else ""
@@ -1626,7 +1597,7 @@ def render_defense_by_map(all_wars, prefix=""):
                 wr = r["war"]
                 label = f'S{wr["season"]}&nbsp;G{wr["war_number"]}' if wr.get("war_number") else f'S{wr["season"]}'
                 trs.append(
-                    f'<tr{" hidden" if ri >= BEST_PER_MAP else ""} tabindex="0" data-rar="{r.get("rar", "")}" data-attacks="{_attacks_attr(r["attacks"], r["others"])}" data-map="{prefix}{m["image"]}" data-map-name="{html_escape(m["name"])}" '
+                    f'<tr{" hidden" if ri >= BEST_PER_MAP else ""} tabindex="0" data-rar="{r.get("rar", "")}" data-attacks="{_attacks_attr(r["attacks"])}" data-map="{prefix}{m["image"]}" data-map-name="{html_escape(m["name"])}" '
                     f'data-zone="{html_escape(ZONE_LABELS.get(r["zone"], r["zone"]))}" data-war="{html_escape(r["guild"])} · {label}"><td>{html_escape(r["player"])}</td>'
                     f'<td class="guild">{html_escape(r["guild"])}<small>{label} · {ZONE_LABELS.get(r["zone"], r["zone"])}{zone_tier_html(ZONE_LABELS.get(r["zone"], r["zone"]))}</small></td>'
                     f'<td class="comp">{comp}</td><td>{r["n"]}</td><td>{r["avg"]:.0f}</td>'
