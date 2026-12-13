@@ -2669,10 +2669,10 @@ def render_boxplot_svg(display_names, distributions, active_uids, id_suffix=""):
 
 def war_recap(seasons, war_rank=None):
     """The data of the war "Récap des saisons" dialog (raid-attacks.js): per member and per season (latest first), and over all of them: the Fiabilité ((wins + finishes) /
-    all the tokens, an unused one counting against it), the victories only among the tokens played with 2, 1 and 0 Medicae (wars with per-battle data), and the median score
+    all the tokens, an unused one counting against it), the same with the victories only, the victories only among the tokens played with 2, 1 and 0 Medicae (wars with per-battle data), and the median score
     of the tokens played (0-1600, like the "Scores" chart; None for the hand-transcribed wars, which have no scores). A share is [successes, tokens]."""
     def empty():
-        return {"ok": 0, "tokens": 0, "ms": {n: [0, 0] for n in ("2", "1", "0")}, "scores": [], "wars": 0}
+        return {"ok": 0, "win": 0, "tokens": 0, "ms": {n: [0, 0] for n in ("2", "1", "0")}, "scores": [], "wars": 0}
 
     by_player = defaultdict(lambda: defaultdict(empty))  # uid -> season (None = all of them) -> counters
     for season, wars_in_season in seasons.items():
@@ -2684,6 +2684,7 @@ def war_recap(seasons, war_rank=None):
                     continue
                 for c in (by_player[uid][season], by_player[uid][None]):
                     c["ok"] += ps["win"] + ps["finish"]
+                    c["win"] += ps["win"]
                     c["tokens"] += ps["win"] + ps["fail"] + ps["finish"] + ps["miss"]
                     c["scores"].extend(ps.get("scores") or [])
                     c["wars"] += 1
@@ -2696,7 +2697,7 @@ def war_recap(seasons, war_rank=None):
                     c["ms"][n][1] += 1
 
     def row(c):
-        return [[c["ok"], c["tokens"]], c["ms"]["2"], c["ms"]["1"], c["ms"]["0"], round(statistics.median(c["scores"])) if c["scores"] else None, c["wars"]]
+        return [[c["ok"], c["tokens"]], [c["win"], c["tokens"]], c["ms"]["2"], c["ms"]["1"], c["ms"]["0"], round(statistics.median(c["scores"])) if c["scores"] else None, c["wars"]]
 
     players = {}
     for uid, per_season in by_player.items():

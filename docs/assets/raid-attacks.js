@@ -135,17 +135,17 @@
       const pct = Math.round(100 * v[0] / v[1]);
       return '<span class="' + (pct >= 90 ? "pct-hi" : pct < 80 ? "pct-lo" : "pct-mid") + '">' + pct + " %</span> <small>(" + v[1] + ")</small>";
     };
-    const line = function (label, c) {  // [fiabilité, 2, 1, 0 Medicae, median score per token, wars]
-      return "<td>" + label + '</td><td class="atk-n">' + share(c[0]) + '</td><td class="atk-n">' + share(c[1]) + '</td><td class="atk-n">' + share(c[2]) + '</td><td class="atk-n">' + share(c[3]) +
-        '</td><td class="atk-n">' + (c[4] === null ? "—" : c[4]) + "</td>";
+    const line = function (label, c) {  // [fiabilité win + finish, fiabilité win, 2, 1, 0 Medicae, median score per token, wars]
+      return "<td>" + label + "</td>" + c.slice(0, 5).map(function (v) { return '<td class="atk-n">' + share(v) + "</td>"; }).join("") +
+        '<td class="atk-n">' + (c[5] === null ? "—" : c[5]) + "</td>";
     };
     const rows = p.s.map(function (x) { return "<tr>" + line('<a href="' + base + 'seasons/' + x[0] + '.html">S' + x[0] + "</a>", x.slice(1)) + "</tr>"; }).join("");
-    const sub = (p.k ? "Rang " + p.k + " sur " + p.of + " · " : "") + p.s.length + " saison" + (p.s.length > 1 ? "s" : "") + " · " + p.t[5] + " guerre" + (p.t[5] > 1 ? "s" : "");
+    const sub = (p.k ? "Rang " + p.k + " sur " + p.of + " · " : "") + p.s.length + " saison" + (p.s.length > 1 ? "s" : "") + " · " + p.t[6] + " guerre" + (p.t[6] > 1 ? "s" : "");
     const dlg = document.createElement("dialog");
     dlg.className = "defense-modal atk-modal sc-modal war-seasons";
     dlg.innerHTML = '<div class="dm-head"><div class="dm-title"><div class="dm-def"><span class="dm-def-player">' + esc(who) + '</span><span class="dm-def-zone"><span class="zone-text"><b>Récap des saisons de war</b><small>' + sub +
       '</small></span></span></div></div><button type="button" class="dm-close" aria-label="Fermer">×</button></div><div class="dm-body">' +
-      '<table class="atk-table sc-table"><thead><tr><th>Saison</th><th class="atk-n">Fiabilité</th><th class="atk-n">Wins 2 Medicae</th><th class="atk-n">Wins 1 Medicae</th><th class="atk-n">Wins 0 Medicae</th><th class="atk-n">Médiane par token</th></tr></thead><tbody>' +
+      '<table class="atk-table sc-table"><thead><tr><th>Saison</th><th class="atk-n">Fiabilité win + finish</th><th class="atk-n">Fiabilité win</th><th class="atk-n">Wins 2 Medicae</th><th class="atk-n">Wins 1 Medicae</th><th class="atk-n">Wins 0 Medicae</th><th class="atk-n">Médiane par token</th></tr></thead><tbody>' +
       rows + '</tbody><tfoot><tr class="sc-total">' + line("Ensemble", p.t) + "</tr></tfoot></table></div>";
     dlg.addEventListener("click", function (e) { if (e.target === dlg || e.target.closest(".dm-close")) dlg.close(); });
     dlg.addEventListener("close", function () { dlg.remove(); });

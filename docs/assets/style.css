@@ -496,15 +496,19 @@ dialog.defense-modal::backdrop { background: rgba(0, 0, 0, 0.55); }
 .dm-row[hidden] { display: none; }
 .defense-more[hidden], .map-defense[hidden] { display: none; }
 .def-empty { color: var(--text-muted); }
+@media (min-width: 900px) { .war-seasons.defense-modal { width: min(1000px, calc(100vw - 2rem)); } }  /* seven columns; phones keep the full-screen dialog */
 .war-seasons .pct-hi { color: var(--win); }
 .war-seasons .pct-lo { color: var(--loss); }
 .war-seasons td small { color: var(--text-muted); font-weight: 400; }
 @media (max-width: 640px) {  /* six columns on a phone: tight cells, headers on two lines, the number of tokens under the share */
-  .war-seasons .sc-table th, .war-seasons .sc-table td { padding-left: 0.25rem; padding-right: 0.25rem; font-size: 0.78rem; white-space: nowrap; }
-  .war-seasons .sc-table thead th { white-space: normal; font-size: 0.62rem; line-height: 1.2; vertical-align: bottom; }
-  .war-seasons .sc-table td:first-child, .war-seasons .sc-table th:first-child { padding-left: 0.6rem; }
-  .war-seasons .sc-table td:last-child, .war-seasons .sc-table th:last-child { padding-right: 0.6rem; }
-  .war-seasons td small { display: block; font-size: 0.66rem; }
+  .war-seasons .sc-table th, .war-seasons .sc-table td { padding-left: 0.15rem; padding-right: 0.15rem; font-size: 0.72rem; white-space: nowrap; }
+  .war-seasons .sc-table thead th { white-space: normal; font-size: 0.56rem; line-height: 1.2; vertical-align: bottom; }
+  .war-seasons .sc-table td:first-child, .war-seasons .sc-table th:first-child { padding-left: 0.5rem; width: auto; }
+  .war-seasons .sc-table td:last-child, .war-seasons .sc-table th:last-child { padding-right: 0.5rem; }
+  .war-seasons .sc-table td, .war-seasons .sc-table th { width: auto; }
+  .war-seasons td small { display: block; font-size: 0.62rem; }
+  .war-seasons .sc-table tfoot td { font-size: 0.74rem; }
+  .war-seasons .sc-table td:first-child { font-size: 0.7rem; }
 }
 /* ---- polish: inline arrows, hover states ---- */
 .arrow { vertical-align: -2px; flex: none; }
