@@ -39,10 +39,10 @@
     return '<button type="button" class="map-chip sim-map-chip" data-map="' + x[0] + '" aria-pressed="false"><span class="sim-map-art"><img class="map-chip-img" src="' + esc(x[1][2]) + '" alt="" loading="lazy"></span><span>' + esc(x[1][1]) + "</span><small>" + pl(count[x[0]], "combat", "combats") + "</small></button>";
   }).join("");
 
-  // ---- 2. the defenses met on that map (all the levels): ONE row per archetype (a line holds the 3 core units of an archetype), the other lines below ----
+  // ---- 2. the defenses met on that map (all the levels): ONE row per archetype (a line holds the 3 units of one of its cores), the other lines below ----
   const archOf = function (r) {
     const have = r[2].concat(r[3] >= 0 ? [r[3]] : []);
-    return D.a.filter(function (a) { return a[1].every(function (u) { return have.indexOf(u) >= 0; }); })[0] || null;
+    return D.a.filter(function (a) { return a[1].some(function (core) { return core.every(function (u) { return have.indexOf(u) >= 0; }); }); })[0] || null;
   };
   const stats = function (x) {
     return '<span class="sim-stats"><b>' + pl(x.n, "fois", "fois") + "</b><small>" + pl(x.w + x.f, "victoire", "victoires") + " \u00b7 " + pl(x.x, "\u00e9chec", "\u00e9checs") + "</small></span>";
@@ -51,7 +51,7 @@
     return '<button type="button" class="sim-row" data-def="' + esc(x.k) + '" aria-pressed="false"><span class="sim-rank">' + (i + 1) + '</span><span class="sim-comp">' + comp(x.r[2], x.r[3]) + "</span>" + stats(x) + "</button>";
   }
   function archRow(x, i) {  // the archetype's three units, a separator, then every other character met in its lines (the most frequent first)
-    const core = x.a[1], others = Object.keys(x.others).map(Number).sort(function (a, b) { return x.others[b] - x.others[a]; });
+    const core = x.a[1][0], others = Object.keys(x.others).map(Number).sort(function (a, b) { return x.others[b] - x.others[a]; });
     return '<button type="button" class="sim-row" data-def="arch:' + esc(x.a[0]) + '" aria-pressed="false"><span class="sim-rank">' + (i + 1) + '</span><span class="sim-comp">' +
       '<span class="sim-arch-name">' + esc(x.a[0]) + "</span>" + core.map(function (u) { return unit(u, false); }).join("") + '<span class="sim-sep" aria-hidden="true"></span>' +
       others.map(function (u) { return unit(u, false); }).join("") + "</span>" + stats(x) + "</button>";
@@ -65,7 +65,7 @@
       const x = byArch[a[0]] || (byArch[a[0]] = { a: a, n: 0, w: 0, f: 0, x: 0, last: -1, rar: {}, others: {} });
       x.n++; x[r[6] === "w" ? "w" : r[6] === "f" ? "f" : "x"]++; x.last = Math.max(x.last, r[8]);
       if (r[9]) x.rar[r[9]] = (x.rar[r[9]] || 0) + 1;
-      r[2].concat(r[3] >= 0 ? [r[3]] : []).forEach(function (u) { if (a[1].indexOf(u) < 0) x.others[u] = (x.others[u] || 0) + 1; });
+      r[2].concat(r[3] >= 0 ? [r[3]] : []).forEach(function (u) { if (a[1][0].indexOf(u) < 0) x.others[u] = (x.others[u] || 0) + 1; });
     });
     const arch = Object.keys(byArch).map(function (k) { return byArch[k]; }).sort(function (a, b) { return b.n - a.n; });
     const g = groups(loose, dkey).sort(function (a, b) { return b.n - a.n || b.last - a.last; });

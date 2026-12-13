@@ -3026,6 +3026,8 @@ body[data-page="replay"]::before {
 .attacks-block.attacks-plain { display: block; }
 .attacks-plain .lvl-filter { margin: 0 0 0.7rem; }
 .attacks-plain .sim-maps { margin: 0 0 0.7rem; }
+.arch-chip { display: inline-flex; align-items: center; gap: 0.4rem; padding-left: 0.3rem; }
+.arch-ico { width: 1.5rem; height: 1.5rem; border-radius: 50%; object-fit: cover; object-position: top; flex: none; display: block; }
 .attacks-plain .sim-map-chip { flex: none; }
 .attacks-plain .atk-map-all { justify-content: center; }
 @media (max-width: 700px) { .attacks-plain .sim-maps { flex-wrap: nowrap; overflow-x: auto; } .attacks-plain .sim-map-chip { width: 6.4rem; } }

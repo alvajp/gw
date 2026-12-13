@@ -43,10 +43,11 @@
       const byGuild = block.dataset.filter === "g";
 
       // Our section of the Attaques page: the filter lines ("" = all), combined.
-      const filters = { res: "", map: "", rep: false };
+      const filters = { res: "", map: "", arch: "", rep: false };
       let current = null;
       function keep(r) {
-        return (filters.res === "" || r[1] === filters.res) && (filters.map === "" || String(r[8]) === filters.map) && (!filters.rep || !!r[11]);
+        return (filters.res === "" || r[1] === filters.res) && (filters.map === "" || String(r[8]) === filters.map) &&
+          (filters.arch === "" || String(r[12]) === filters.arch) && (!filters.rep || !!r[11]);
       }
 
       // Exactly one player is shown at a time; rows are built only for that player.

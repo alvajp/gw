@@ -1752,13 +1752,18 @@ def _is_combined_opponent(name):
     return name in COMBINED_OPPONENTS or "Alpha Legion" in name
 
 
-def _our_attacks_filters(rows, atk, prefix):
-    """The filter lines of "Nos attaques" (Attaques page), applied by attacks-table.js: the outcome (win / finish / fail), the map (chips like the Simulation page's) and
-    "with a replay" (like the Metas page). rows are the attack rows of that section (see render_opponent_map), atk the lookup tables they index."""
+def _attacks_filters(rows, atk, prefix, replay=True):
+    """The filter lines of a section of the Attaques page, applied by attacks-table.js: the map (chips like the Simulation page's), "with a replay" (like the Metas page; not for
+    the opponents, who have none) and the outcome (win / finish / fail). rows are the attack rows of that section (see render_opponent_map), atk the lookup tables they index."""
     def chip(cls, f, v, label, pressed):
         return f'<button type="button" class="{cls}" data-f="{f}" data-v="{html_escape(v)}" aria-pressed="{"true" if pressed else "false"}">{label}</button>'
 
     outcomes = "".join(chip("lvl-chip", "res", v, label, not v) for v, label in (("", "Toutes"), ("w", "Wins"), ("f", "Finishes"), ("x", "Fails")))
+    archs = chip("lvl-chip", "arch", "", "Toutes les défenses", True)
+    for i, (name, _) in enumerate(SIM_ARCHETYPES):
+        icon = UNITS_DB.get(ARCHETYPE_ICONS.get(name))
+        img = f'<img class="arch-ico" src="{prefix}{icon["image"]}" alt="" loading="lazy">' if icon else ""
+        archs += chip("lvl-chip arch-chip", "arch", str(i), img + html_escape(name), False)
     boards = list(atk["m"])
     count = Counter(r[8] for r in rows if r[8] >= 0)
     maps = chip("map-chip sim-map-chip atk-map-all", "map", "", "<span>Toutes</span>", True)
@@ -1769,27 +1774,26 @@ def _our_attacks_filters(rows, atk, prefix):
     rep = chip("lvl-chip rep-toggle", "rep", "", '<span class="atk-playmark" aria-hidden="true">▶</span> Replays uniquement '
                f'<small>({sum(1 for r in rows if r[11])})</small>', False)
     return (f'<div class="sim-maps" role="group" aria-label="Filtrer par map">{maps}</div>'
-            f'<div class="lvl-filter rep-filter">{rep}</div>'
-            f'<div class="lvl-filter" role="group" aria-label="Résultat">{outcomes}</div>')
+            + (f'<div class="lvl-filter rep-filter">{rep}</div>' if replay else "")
+            + f'<div class="lvl-filter" role="group" aria-label="Résultat">{outcomes}</div>'
+            + f'<div class="lvl-filter" role="group" aria-label="Archétype de la défense">{archs}</div>')
 
 
 def render_opponent_map(all_wars, prefix=""):
-    """The Attaques page (was "Stratégie"), "Contre les meilleurs": our defenses and what the opponents' attackers did against them, combined over every war against the COMBINED_OPPONENTS.
-    One section per opponent guild (anchors at the side jump to them, like the boss anchors of the Saisons page), each with the grid of our maps: under a map, one button per
-    attacked defender of ours, and under the grid the attacks of that guild's players. Tiles are grouped by board, since a map moves between
-    zones from war to war. Clicking a button opens the defender's dialog (its lineups + every attack against it). Returns (html, events for the modal, players for the modal)."""
-    tiles_by_board = {"us": defaultdict(list), "them": defaultdict(list)}
-    events_all, players_all, guild_names = [], {}, []
-    atk = {"u": {}, "p": {}, "z": {}, "m": {}, "g": {}}  # lookup tables of the attacks data blob (value -> index)
-    atk_rows = {"us": [], "them": []}  # attacks that landed on our map (theirs) / on their map (ours)
-    atk_guilds = {"us": defaultdict(set), "them": defaultdict(set)}  # attacker uid -> opponent guilds they played against
+    """The Attaques page (was "Stratégie"): one section per guild, ours first then the COMBINED_OPPONENTS (anchors at the side jump to them, like the boss anchors of the Saisons
+    page). Each section has the same shape: the filter lines (see _attacks_filters), one pill per attacking player and the attacks of the player chosen, latest first. Ours are
+    all our attacks, whoever the opponent; an opponent's are its attacks on our defences. Returns (html, events for the modal, players for the modal)."""
+    events_all, players_all = [], {}
+    atk = {"u": {}, "p": {}, "z": {}, "m": {}}  # lookup tables of the attacks data blob (value -> index)
+    OURS = ""  # the key of our own section among the guild names
+    rows = defaultdict(list)  # guild -> [(time, attack row)]
+    attackers = defaultdict(dict)  # guild -> {uid: name}
 
     def aidx(table, key):
         if key not in atk[table]:
             atk[table][key] = len(atk[table])
         return atk[table][key]
 
-    our_rows, our_attackers, our_events = [], {}, []  # our own section: every attack of ours, whoever the opponent
     replays = load_replay_index()
 
     for w in all_wars:
@@ -1797,137 +1801,69 @@ def render_opponent_map(all_wars, prefix=""):
         boards = result.get("boards") or {}
         our_idx = find_team_idx(result["guilds"], OUR_GUILD)
         opp_idx = next((t for t in result["guilds"] if t != our_idx), None)
-        if our_idx is not None:
-            war_tag = f'S{w["season"]} G{w["war_number"]}' if w.get("war_number") else f'S{w["season"]}'
-            mine = [e for e in result["battle_events"] if e["team"] == our_idx and e.get("defender") and e.get("att_units") and not gone(e["uid"])]
-            players_all.update(result["players"])
-            our_events.append(mine)
-            for e in mine:
-                board = boards.get(e["zone"])
-                our_attackers[e["uid"]] = result["players"].get(e["uid"], {}).get("displayName", e["uid"])
-                our_rows.append((e["createdOn"], [
-                    aidx("p", e["uid"]), TIER_CODE.get(e["tier"], "u"), round(e["adj"]),
-                    [aidx("u", u) for u in e["att_units"]], aidx("u", e["att_mow"]) if e["att_mow"] else -1,
-                    [aidx("u", u) for u in e["units"]], aidx("u", e["mow"]) if e["mow"] else -1,
-                    aidx("z", f'{ZONE_LABELS.get(e["zone"], e["zone"])} · {war_tag}'),
-                    aidx("m", board) if board in MAPS_DB else -1, -1, e.get("rar", ""),
-                    replays.get(f'{e["uid"]}|{e["createdOn"]}', ""),
-                ]))
-        if opp_idx is None or not result["battle_events"] or not boards:
+        if our_idx is None:
             continue
-        opp_name = result["guilds"][opp_idx]["name"]
-        if not _is_combined_opponent(opp_name):
-            continue
-        guild_names.append(opp_name)
-        players_all.update(result["players"])
         war_tag = f'S{w["season"]} G{w["war_number"]}' if w.get("war_number") else f'S{w["season"]}'
-        field = compute_battlefield(result)
-        for e in sorted((e for e in result["battle_events"] if e.get("defender")), key=lambda e: e["createdOn"]):
-            board = boards.get(e["zone"])
-            if not board or board not in MAPS_DB:
+        opp_name = result["guilds"][opp_idx]["name"] if opp_idx is not None else None
+        for e in result["battle_events"]:
+            ours = e["team"] == our_idx
+            if not e.get("defender") or not e.get("att_units"):
                 continue
-            side = "them" if e["team"] == our_idx else "us"
-            atk_guilds[side][e["uid"]].add(opp_name)
-            atk_rows[side].append([
+            if (ours and gone(e["uid"])) or (not ours and not (opp_name and _is_combined_opponent(opp_name))):
+                continue
+            guild = OURS if ours else opp_name
+            board = boards.get(e["zone"])
+            events_all.append([e])
+            players_all.update(result["players"])
+            attackers[guild][e["uid"]] = result["players"].get(e["uid"], {}).get("displayName", e["uid"])
+            rows[guild].append((e["createdOn"], [
                 aidx("p", e["uid"]), TIER_CODE.get(e["tier"], "u"), round(e["adj"]),
                 [aidx("u", u) for u in e["att_units"]], aidx("u", e["att_mow"]) if e["att_mow"] else -1,
                 [aidx("u", u) for u in e["units"]], aidx("u", e["mow"]) if e["mow"] else -1,
-                aidx("z", f'{ZONE_LABELS.get(e["zone"], e["zone"])} · {war_tag}'), aidx("m", board), aidx("g", opp_name), e.get("rar", ""),
-            ])
-        for side, team in (("us", our_idx), ("them", opp_idx)):
-            for zone, entries in field.get(team, {}).items():
-                board = boards.get(zone)
-                if not board:
-                    continue
-                for d in entries:
-                    events_all.append(d["events"])
-                    tiles_by_board[side][board].append((opp_name, war_tag, zone, d, result["players"]))
+                aidx("z", f'{ZONE_LABELS.get(e["zone"], e["zone"])} · {war_tag}'),
+                aidx("m", board) if board in MAPS_DB else -1, -1, e.get("rar", ""),
+                replays.get(f'{e["uid"]}|{e["createdOn"]}', "") if ours else "",
+                archetype_of(e["units"], e["mow"]),
+            ]))
 
-    if not guild_names:
+    if not rows:
         return '<div id="opp-map-wrap"></div>', [], {}
 
-    uniq = list(dict.fromkeys(guild_names))
-    default_guild = "Bloody Rose" if "Bloody Rose" in uniq else uniq[0]
-
-    def chip_of(opp_name, war_tag, zone, d, players, m):
-        """One button per attacked defender of ours (the detail of who attacked is in its dialog): "VS <defender>", "<guild> · <zone> · <war>" under it and the attack count; it opens the
-        defender's dialog (its lines and every attack against it)."""
-        defender = players.get(d["uid"], {}).get("displayName", d["uid"])
-        zlabel = ZONE_LABELS.get(zone, zone)
-        payload = {
-            "p": d["uid"], "z": f"{zlabel} · vs {opp_name} {war_tag}", "m": m["name"], "i": prefix + m["image"],
-            "l": [[ln["units"], ln["mow"], ln["n"], ln["fails"], round(ln["score"] / ln["n"]), ln["rar"]] for ln in d["lines"]],
-            "a": [[e["uid"], TIER_CODE.get(e["tier"], "u"), round(e["adj"]), e["att_units"], e["att_mow"],
-                   e["_line"]] for e in d["events"]],
-        }
-        attr = html_escape(json.dumps(payload, separators=(",", ":"), ensure_ascii=False)).replace(chr(34), "&quot;")
-        fails = sum(1 for e in d["events"] if e["fail"])
-        return (
-            f'<button type="button" class="map-def" data-def="{attr}">'
-            f'<span class="map-def-name">VS {html_escape(defender)}</span>'
-            f'<small>{html_escape(opp_name)} · {zlabel} · {war_tag}</small>'
-            f'<small>{len(d["events"])} att. · {fails} échec{"s" if fails > 1 else ""}</small></button>'
-        )
-
-    ordered = sorted(uniq, key=lambda g: (guild_number(g) or 99, uniq.index(g)))
-    slugs = {g: f"opp-{i}-" + re.sub(r"[^a-z0-9]+", "-", g.lower()).strip("-") for i, g in enumerate(ordered)}
-    sections = []
-    for g in ordered:
-        tiles = []
-        for board, m in MAPS_DB.items():
-            entries = sorted((x for x in tiles_by_board["us"].get(board, []) if x[0] == g), key=lambda x: -len(x[3]["events"]))
-            chips = "".join(chip_of(*x, m) for x in entries)
-            if not chips:
-                continue
-            tiles.append(
-                f'<div class="map-tile"><div class="map-tile-head"><b>{html_escape(m["name"])}</b></div>'
-                f'<img src="{prefix}{m["image"]}" alt="{html_escape(m["name"])}" loading="lazy">'
-                f'<div class="map-tile-defs">{chips}</div></div>'
-            )
-        pills = "".join(
-            f'<button type="button" class="chip" data-p="{atk["p"][uid]}" data-gs="{html_escape("|".join(sorted(gs)))}">'
-            f'{html_escape(players_all.get(uid, {}).get("displayName", uid))}</button>'
-            for uid, gs in sorted(atk_guilds["us"].items(), key=lambda kv: players_all.get(kv[0], {}).get("displayName", kv[0]).lower()) if g in gs
-        )
-        under = (f'<div class="attacks-block" data-team="0" data-filter="g" data-guild="{html_escape(g)}"><div class="chips attacks-chips timeline-player-chips">{pills}</div>'
-                 '<div class="attacks-scroll"><table class="attacks-table"><thead><tr><th class="a-comp">Attaque</th><th class="a-def">Contre</th>'
-                 '<th class="a-score">Score</th><th class="a-map">Map</th></tr></thead><tbody></tbody></table></div></div>') if pills else ""
-        sections.append(
-            f'<section class="ns-boss opp-section" id="{slugs[g]}" data-boss="{slugs[g]}"><h2 class="opp-title">{guild_badge(g, prefix)}Attaques de {html_escape(g)}</h2>'
-            f'<div class="battlefield opp-one"><div class="battlefield-side side-0"><div class="battlefield-grid">{"".join(tiles)}</div>{under}</div></div></section>'
-        )
+    foes = sorted((g for g in rows if g != OURS), key=lambda g: (guild_number(g) or 99, g))
+    ordered = ([OURS] if OURS in rows else []) + foes
     our_mark = '<span class="oc-mark"></span>'
-    if our_rows:
+    navs, sections, teams = [], [], []
+    for i, g in enumerate(ordered):
+        ours = g == OURS
+        slug = "opp-us" if ours else f"opp-{foes.index(g)}-" + re.sub(r"[^a-z0-9]+", "-", g.lower()).strip("-")
+        mark = our_mark if ours else guild_badge(g, prefix)
+        title = "Nos attaques" if ours else f"Attaques de {g}"
+        team_rows = [row for _, row in sorted(rows[g], key=lambda r: -r[0])]
+        teams.append(team_rows)
         pills = "".join(
             f'<button type="button" class="chip{" active" if n == 0 else ""}" data-p="{atk["p"][uid]}">{html_escape(name)}</button>'
-            for n, (uid, name) in enumerate(sorted(our_attackers.items(), key=lambda kv: kv[1].lower()))
+            for n, (uid, name) in enumerate(sorted(attackers[g].items(), key=lambda kv: kv[1].lower()))
         )
-        filters = _our_attacks_filters([row for _, row in our_rows], atk, prefix)
-        sections.insert(0,
-            f'<section class="ns-boss opp-section" id="opp-us" data-boss="opp-us"><h2 class="opp-title">{our_mark}Nos attaques</h2>'
-            f'<div class="attacks-block attacks-plain" data-team="1">{filters}'
+        navs.append(f'<a class="map-chip ns-chip opp-chip" data-boss="{slug}" href="#{slug}" title="{html_escape(title if ours else g)}">{mark}'
+                    f'<span class="oc-name">{html_escape(OUR_GUILD_LABEL if ours else g)}</span></a>')
+        sections.append(
+            f'<section class="ns-boss opp-section" id="{slug}" data-boss="{slug}"><h2 class="opp-title">{mark}{html_escape(title)}</h2>'
+            f'<div class="attacks-block attacks-plain" data-team="{i}">{_attacks_filters(team_rows, atk, prefix, replay=ours)}'
             f'<div class="chips attacks-chips timeline-player-chips">{pills}</div>'
             '<div class="attacks-scroll"><table class="attacks-table"><thead><tr><th class="a-comp">Attaque</th><th class="a-def">Contre</th>'
             '<th class="a-score">Score</th><th class="a-map">Map</th></tr></thead><tbody></tbody></table></div></div></section>'
         )
-    nav = ('<nav class="map-filter ns-filter opp-nav" aria-label="Aller à une guilde">'
-           + (f'<a class="map-chip ns-chip opp-chip" data-boss="opp-us" href="#opp-us" title="Nos attaques">{our_mark}<span class="oc-name">{html_escape(OUR_GUILD_LABEL)}</span></a>'
-              if our_rows else "")
-           + "".join(
-               f'<a class="map-chip ns-chip opp-chip" data-boss="{slugs[g]}" href="#{slugs[g]}" title="{html_escape(g)}">{guild_badge(g, prefix)}<span class="oc-name">{html_escape(g)}</span></a>'
-               for g in ordered)
-           + "</nav>")
+    nav = '<nav class="map-filter ns-filter opp-nav" aria-label="Aller à une guilde">' + "".join(navs) + "</nav>"
     data = {
-        "u": list(atk["u"]), "p": list(atk["p"]), "z": list(atk["z"]), "g": list(atk["g"]),
+        "u": list(atk["u"]), "p": list(atk["p"]), "z": list(atk["z"]),
         "m": [[MAPS_DB[b]["name"], prefix + MAPS_DB[b]["image"]] for b in atk["m"]],
-        "t": [atk_rows["us"], [row for _, row in sorted(our_rows, key=lambda r: -r[0])]],  # ours: the latest first
-        "r": prefix,
+        "t": teams, "r": prefix,
     }
     script = ('<script type="application/json" id="attacks-data">'
               + json.dumps(data, separators=(",", ":"), ensure_ascii=False).replace("</", "<\\/") + "</script>")
     html = (f'<div id="opp-map-wrap"><div class="ns-view" data-view="cur">{nav}{"".join(sections)}</div>{script}'
             f'<script src="{prefix}assets/saison-prochaine.js?v={ASSETS_VERSION}"></script></div>')
-    return html, events_all + our_events, players_all
+    return html, events_all, players_all
 
 
 def build_attacks(result, our_idx, boards, prefix="../"):
@@ -2759,13 +2695,28 @@ def render_strategy_index(all_wars):
 
 ZONE_TIER_KEY = {label: key for key, (_name, _caps, labels) in ZONE_TIERS.items() for label in labels}  # zone label -> "hero" / "elite" / "veteran"
 SIM_TIERS = [("hero", "Héros", "m"), ("elite", "Élite", "l"), ("veteran", "Vétéran", "e")]  # key, name, badge of the zone's higher rarity
-SIM_ARCHETYPES = [  # the defenses' archetypes of the Simulation page: a line belongs to one when it holds all of its three core units (a machine of war counts)
-    ("Crimj", ["adeptCelestine", "genesKelermorph", "genesPrimus"]),  # Celestine, Judh, Isaak
-    ("Psybomb", ["deathTyphus", "thousTerminator", "thousDaemonPrince"]),  # Typhus, Toth, Z'Kar
-    ("Termis", ["astarLysander", "bloodTerminator", "blackForgefiend"]),  # Lysander, Cezare, Forgefiend
-    ("Méchas", ["necroChronomancer", "orksWarboss", "necroReanimator"]),  # Thothmek, Boss G (Gulgortz), Reanimator
-    ("DG", ["deathBlightlord", "deathRotbone", "blackAbaddon"]),  # Maladus, Rotbone, Abaddon
+SIM_ARCHETYPES = [  # the defenses' archetypes of the Simulation page: name, then its cores of three units (a machine of war counts). A line belongs to an archetype when it
+    # holds all of one of its cores; the first core is the one the page shows.
+    ("Crimj", [["adeptCelestine", "genesKelermorph", "genesPrimus"]]),  # Celestine, Judh, Isaak
+    ("Psybomb", [["deathTyphus", "thousTerminator", "thousDaemonPrince"]]),  # Typhus, Toth, Z'Kar
+    ("Termis", [["astarLysander", "bloodTerminator", "blackForgefiend"]]),  # Lysander, Cezare, Forgefiend
+    ("Méchas", [["necroChronomancer", "orksWarboss", "necroReanimator"],  # Thothmek, Boss G (Gulgortz), Reanimator
+                ["admecDestroyer", "necroPlasmancer", "necroReanimator"]]),  # Sy-gex, Thutmose, Reanimator
+    ("DG", [["deathBlightlord", "deathRotbone", "blackAbaddon"],  # Maladus, Nauseous Rotbone, Abaddon
+            ["deathBlightbringer", "deathBlightlord", "deathRotbone"],  # Corrodius, Maladus, Nauseous Rotbone
+            ["blackAbaddon", "emperNoiseMarine", "worldKharn"]]),  # Abaddon, Shiron, Kharn
+    ("DA", [["darkaAzrael", "darkaHellblaster", "darkaTerminator"],  # Azrael, Sarquael, Baraqiel
+                     ["astraDreir", "darkaHellblaster", "darkaTerminator"]]),  # Dreir in Azrael's place
 ]
+
+
+ARCHETYPE_ICONS = {"Crimj": "genesKelermorph", "Psybomb": "thousDaemonPrince", "Termis": "astarLysander", "Méchas": "necroChronomancer", "DG": "deathBlightlord", "DA": "darkaAzrael"}
+
+
+def archetype_of(units, mow):
+    """Index in SIM_ARCHETYPES of the first archetype a defense line belongs to, -1 for none (as simulation.js does)."""
+    have = set(units) | ({mow} if mow else set())
+    return next((i for i, (_, cores) in enumerate(SIM_ARCHETYPES) if any(have.issuperset(core) for core in cores)), -1)
 
 
 def build_simulation_data(all_wars):
@@ -2804,7 +2755,7 @@ def build_simulation_data(all_wars):
                 [idx(units, u) for u in e["units"]],
                 idx(players, result["players"].get(e["uid"], {}).get("displayName", e["uid"])), idx(guilds, guild),
             ])
-    arch = [[name, [idx(units, u) for u in core]] for name, core in SIM_ARCHETYPES]  # (before the units table is read, so that their ids are in it)
+    arch = [[name, [[idx(units, u) for u in core] for core in cores]] for name, cores in SIM_ARCHETYPES]  # (before the units table is read, so that their ids are in it)
     return {
         "u": [[UNITS_DB[u]["name"], UNITS_DB[u]["image"]] if u in UNITS_DB else [u, ""] for u in units],
         "m": [[b, MAPS_DB[b]["name"], MAPS_DB[b]["image"]] for b in maps],
