@@ -52,6 +52,14 @@
     const sc = e.target;
     if (sc && sc.classList && sc.classList.contains("pg-scroll")) sc.style.setProperty("--sl", sc.scrollLeft + "px");
   }, true);
+  // Player page: the "Méta War" row opens the whole table of war archetypes.
+  document.addEventListener("click", function (e) {
+    const t = e.target.closest && e.target.closest(".wmetas-toggle");
+    if (!t) return;
+    const open = t.getAttribute("aria-expanded") !== "true";
+    t.setAttribute("aria-expanded", String(open));
+    t.parentElement.querySelector(".wmetas-body").hidden = !open;
+  });
   document.addEventListener("click", function (e) {
     const bc = e.target.closest(".pg-bcell[data-bm]");
     if (bc) return openBoss(bc);

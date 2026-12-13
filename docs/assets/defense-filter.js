@@ -9,11 +9,20 @@
 
   function apply(block) {
     const open = block.dataset.expanded === "1";
-    block.querySelectorAll("tbody tr").forEach(function (tr, i) {
-      tr.hidden = !open && i >= LIMIT;
+    const max = parseInt(block.dataset.max, 10) || Infinity;  // Défenses page: more rows than are ever listed, for the filters to pick among
+    let k = 0;
+    block.querySelectorAll("tbody tr").forEach(function (tr) {
+      if (tr.dataset.out) { tr.hidden = true; return; }  // no attack of the filter's archetype against it
+      tr.hidden = k >= max || (!open && k >= LIMIT);
+      k++;
     });
     const btn = block.querySelector(".defense-more");
     if (btn) {
+      if (block.dataset.max) {
+        const extra = Math.min(k, max) - LIMIT;
+        btn.hidden = extra <= 0;
+        btn.dataset.extra = Math.max(0, extra);
+      }
       btn.setAttribute("aria-expanded", open ? "true" : "false");
       btn.setAttribute("aria-label", open ? "Réduire" : "Afficher les " + btn.dataset.extra + " autres");
     }
@@ -35,6 +44,72 @@
       // on the element, before this document-level one bubbles up).
       if (block) apply(block);
     }
+  });
+
+  // ---- Défenses page: the filter lines of a guild (map, then archetype of the attack) ----
+  const BUFFS = ["MS", "AP", "AA", "AR", "FP", "LP"];
+
+  // The figures of a row (tokens, mean score, fail rate, buffs) for the attacks of one archetype; "" = all of them, the figures the page was written with.
+  function figures(tr, arch) {
+    if (!tr._all) {
+      tr._all = JSON.parse(tr.dataset.attacks || "[]");
+      tr._cells = [3, 4, 5, 6].map(function (i) { return tr.children[i].innerHTML; });
+    }
+    const list = arch === "" ? tr._all : tr._all.filter(function (a) { return String(a[5]) === arch; });
+    let score = 0, fails = 0;
+    const buffs = {};
+    list.forEach(function (a) {
+      score += a[2];
+      fails += a[6];
+      BUFFS.forEach(function (b) { buffs[b] = (buffs[b] || 0) + ((a[7] || {})[b] || 0); });
+    });
+    const n = list.length;
+    let cells = tr._cells;
+    if (arch !== "" && n) {
+      const items = BUFFS.filter(function (b) { return buffs[b] / n > 0.05; }).map(function (b) {
+        return "<li>" + b + "&nbsp;×" + (buffs[b] / n).toFixed(1).replace(/\.0$/, "") + "</li>";
+      }).join("");
+      cells = [String(n), String(Math.round(score / n)), Math.round(100 * fails / n) + "&nbsp;%", items ? '<ul class="buff-list">' + items + "</ul>" : '<span class="buff-none">aucun</span>'];
+    }
+    [3, 4, 5, 6].forEach(function (i, k) { tr.children[i].innerHTML = cells[k]; });
+    return { tr: tr, n: n, avg: n ? score / n : 0 };
+  }
+
+  function filterDefenses(section) {
+    const value = function (f) { const c = section.querySelector('button[data-df="' + f + '"][aria-pressed="true"]'); return c ? c.dataset.v : ""; };
+    const map = value("map"), arch = value("arch");
+    let listed = 0, first = null, opened = false;
+    section.querySelectorAll(".map-defense").forEach(function (block) {
+      const tbody = block.querySelector("tbody");
+      if (!block._rows) block._rows = Array.prototype.slice.call(tbody.rows);  // the order of the page: lowest mean score first
+      const rows = block._rows.map(function (tr, i) { const r = figures(tr, arch); r.i = i; return r; });
+      rows.sort(arch === "" ? function (a, b) { return a.i - b.i; } : function (a, b) { return !a.n - !b.n || a.avg - b.avg || b.n - a.n || a.i - b.i; });  // the rows left out go last
+      let n = 0;
+      rows.forEach(function (r) {
+        if (r.n) { delete r.tr.dataset.out; n++; } else r.tr.dataset.out = "1";
+        r.tr.dataset.arch = arch;
+        tbody.appendChild(r.tr);
+      });
+      block.hidden = !n || (map !== "" && block.dataset.board !== map);
+      block.querySelector(".map-count").textContent = n + " défense" + (n > 1 ? "s" : "");
+      apply(block);
+      if (!block.hidden) {
+        listed++;
+        first = first || block;
+        opened = opened || block.open;
+        if (map !== "") block.open = true;
+      }
+    });
+    if (first && !opened) first.open = true;
+    section.querySelector(".def-empty").hidden = listed > 0;
+  }
+
+  document.addEventListener("click", function (e) {
+    const chip = e.target.closest("button[data-df]");
+    if (!chip) return;
+    const section = chip.closest(".opp-section");
+    section.querySelectorAll('button[data-df="' + chip.dataset.df + '"]').forEach(function (c) { c.setAttribute("aria-pressed", String(c === chip)); });
+    filterDefenses(section);
   });
 
   // ---- Click a defense row: modal with every attack thrown at that defense ----
@@ -79,7 +154,7 @@
   function openModal(tr) {
     const modal = document.getElementById("defense-modal");
     if (!modal) return;
-    const attacks = JSON.parse(tr.dataset.attacks || "[]");
+    const attacks = JSON.parse(tr.dataset.attacks || "[]").filter(function (a) { return !tr.dataset.arch || String(a[5]) === tr.dataset.arch; });  // Défenses page: the filter's attacks only
     const names = getData().players;
     // Header: the defense itself, cloned from the row's own cells.
     const cells = tr.children;

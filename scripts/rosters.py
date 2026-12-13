@@ -773,6 +773,35 @@ def render_raid_metas(units, prefix="../"):
             f'<table class="mtable"><thead><tr>{head}</tr></thead><tbody>{rows}</tbody></table>{more}{modals}{method_modal()}</div>')
 
 
+def render_war_metas(units, war_metas, prefix="../"):
+    """The war archetypes of a player page, apart from the raid metas: one row "Méta War" that opens the whole table (metas.js). Columns: Core and Flex characters, machines
+    of war; under each unit the player's version of it, then the share of the archetype's teams that field it (generate_site.war_archetype_units). No required stats exist for
+    these teams, hence no completion %."""
+    if not war_metas:
+        return ""
+    owned = {u["id"]: u for u in units}
+    names = _unit_names()
+    guilds = ", ".join(war_metas["guilds"])
+    heads = ("Core", "Flex", "Machines")
+    rows = ""
+    for group, archetypes in war_metas["groups"]:
+        rows += f'<tr class="mgroup"><th colspan="{len(heads)}">{escape(group)}</th></tr>'
+        for name, count, *lists in archetypes:
+            cells = ""
+            for i, (head, members) in enumerate(zip(heads, lists)):
+                inner = "".join(f'<div class="mu-war">{_mini_unit(uid, owned.get(uid), names, prefix)}<small class="mu-use">{pct}&nbsp;%</small></div>'
+                                for uid, pct in members) or '<span class="mnone">—</span>'
+                title = f'<span class="mteam-title">{escape(name)}</span><small class="mwar-n">{count} équipes</small>' if i == 0 else ""
+                cells += f'<td data-label="{head}"><div class="mcell-head">{title}</div><div class="munits">{inner}</div></td>'
+            rows += f"<tr>{cells}</tr>"
+    return ('<div class="wmetas"><button type="button" class="wmetas-toggle" aria-expanded="false">'
+            '<b>Méta War</b>'
+            '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><polyline points="6 9 12 15 18 9" fill="none" stroke="currentColor" stroke-width="2" '
+            'stroke-linecap="round" stroke-linejoin="round"/></svg></button>'
+            f'<div class="wmetas-body" hidden><table class="mtable wtable"><colgroup><col class="w-core"><col class="w-flex"><col class="w-mow"></colgroup><thead><tr class="wtable-title"><th colspan="{len(heads)}">Archétypes · % des équipes vues chez {escape(guilds)}</th></tr>'
+            f'<tr>{"".join(f"<th>{h}</th>" for h in heads)}</tr></thead><tbody>{rows}</tbody></table></div></div>')
+
+
 ROMAN5 = ["I", "II", "III", "IV", "V"]
 
 
@@ -894,7 +923,7 @@ def render_medals(m, prefix="../", badges=()):
             '<div class="medals-row">' + "".join(primes) + "</div></div>")
 
 
-def render_player_body(r, prefix="../", war=None, medals=None, raid=None, raid_known=False, badges=(), war_recap=None):
+def render_player_body(r, prefix="../", war=None, medals=None, raid=None, raid_known=False, badges=(), war_recap=None, war_metas=None):
     units = r["units"]
     heroes = [u for u in units if not is_mow(u)]
     machines = sorted((u for u in units if is_mow(u)), key=_sort_key)
@@ -948,7 +977,7 @@ def render_player_body(r, prefix="../", war=None, medals=None, raid=None, raid_k
     )
     return (
         (render_insignias(war, prefix, raid=raid, raid_known=raid_known, extra=render_medals(medals, prefix, badges), uid=r["uid"], war_recap=war_recap) if medals_mod.GUILD == "ljp" else "")  # (the guild without war / raid history has no ranks nor medals)
-        + render_raid_metas(units, prefix) + summary + render_resources(r["inventory"], prefix)
+        + render_raid_metas(units, prefix) + render_war_metas(units, war_metas, prefix) + summary + render_resources(r["inventory"], prefix)
         + controls + '<div class="roster-zone">'
         + '<div id="roster" class="roster">' + "".join(sections)
         + '<section class="rs rs-flat" hidden><div class="rs-grid"></div></section></div>'

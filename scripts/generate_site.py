@@ -1397,12 +1397,14 @@ def _unit_img(uid, prefix, mow=False):
 TIER_CODE = {"win": "w", "finish": "f", "fail": "x"}
 
 
-def _attacks_attr(events):
+def _attacks_attr(events, filterable=False):
     """data-attacks value for a clickable defense row: every attack thrown at
     that defense, as [attacker uid, outcome code, score, lineup, MoW] (read by
-    defense-filter.js)."""
+    defense-filter.js). filterable (Défenses page) adds what the row's figures are
+    recomputed from under a filter: [..., attack archetype, failed (0 / 1), buffs]."""
     raw = json.dumps(
-        [[e["uid"], TIER_CODE.get(e["tier"], "u"), round(e["adj"]), e["att_units"], e["att_mow"]] for e in events],
+        [[e["uid"], TIER_CODE.get(e["tier"], "u"), round(e["adj"]), e["att_units"], e["att_mow"]]
+         + ([attack_archetype_of(e["att_units"], e["att_mow"]), 1 if e["fail"] else 0, dict(e.get("buffs", {}))] if filterable else []) for e in events],
         separators=(",", ":"), ensure_ascii=False,
     )
     return html_escape(raw).replace(chr(34), "&quot;")
@@ -1563,10 +1565,32 @@ def _buff_list(buffs):
     return f'<ul class="buff-list">{items}</ul>' if items else '<span class="buff-none">aucun</span>'
 
 
+def _defense_filters(boards, guild_boards, prefix):
+    """The two filter lines of a guild of the Défenses page: its maps (in the order of the blocks below), then the archetypes of the attacks thrown at its listed defenses."""
+    def chip(cls, f, v, label, pressed):
+        return f'<button type="button" class="{cls}" data-df="{f}" data-v="{v}" aria-pressed="{"true" if pressed else "false"}">{label}</button>'
+
+    maps = chip("map-chip sim-map-chip atk-map-all", "map", "", "<span>Toutes</span>", True)
+    for i, board in enumerate(boards):
+        m, n = MAPS_DB[board], len(guild_boards[board])
+        maps += chip("map-chip sim-map-chip", "map", i, f'<span class="sim-map-art"><img class="map-chip-img" src="{prefix}{m["image"]}" alt="" loading="lazy"></span>'
+                     f'<span>{html_escape(m["name"])}</span><small>{n} déf.</small>', False)
+    played = {attack_archetype_of(e["att_units"], e["att_mow"]) for board in boards for r in guild_boards[board] for e in r["attacks"]}
+    archs = chip("lvl-chip", "arch", "", "Toutes les attaques", True)
+    for i, (name, unit, _) in enumerate(ATTACK_ARCHETYPES):
+        if i not in played:
+            continue
+        icon = UNITS_DB.get(unit)
+        img = f'<img class="arch-ico" src="{prefix}{icon["image"]}" alt="" loading="lazy">' if icon else ""
+        archs += chip("lvl-chip arch-chip", "arch", i, img + html_escape(name), False)
+    return (f'<div class="attacks-plain def-filters"><div class="sim-maps" role="group" aria-label="Filtrer par map">{maps}</div>'
+            f'<div class="lvl-filter" role="group" aria-label="Archétype de l\'attaque">{archs}</div></div>')
+
+
 def render_defense_by_map(all_wars, prefix=""):
     """The Défenses page: one section per defending guild, ours first then the combined opponents (anchors at the side jump to them, like on the Attaques page). In each, for every
     map (board), the guild's best defensive teams seen across all captured wars -- lowest mean score conceded first -- with the zone buffs each one had on it. Every map is a
-    <details>; the one with the most data opens by default. A row opens every attack thrown at that defense during its war."""
+    <details>; the one with the most data opens by default. A row opens every attack thrown at that defense during its war. Under the title, two filter lines (same look as the\n    Attaques page's, applied by defense-filter.js): the map, then the archetype of the attack; the rows' figures and their dialog are then those of these attacks only."""
     by_board = compute_defense_by_map(all_wars)
     if not by_board:
         return '<div id="defense-map-wrap"></div>', [], {}
@@ -1584,7 +1608,7 @@ def render_defense_by_map(all_wars, prefix=""):
         order = sorted((b for b in guild_boards if b in MAPS_DB), key=lambda b: -len(guild_boards[b]))
         for i, board in enumerate(order):
             m = MAPS_DB[board]
-            rows = sorted(guild_boards[board], key=lambda r: (r["avg"], -r["n"]))[:BEST_PER_MAP_MAX]
+            rows = sorted(guild_boards[board], key=lambda r: (r["avg"], -r["n"]))  # all of them: the filters pick among all, BEST_PER_MAP_MAX are listed at most
             for r in rows:
                 shown_attacks.append(r["attacks"])
                 all_players.update(r["players"])
@@ -1598,7 +1622,7 @@ def render_defense_by_map(all_wars, prefix=""):
                 wr = r["war"]
                 label = f'S{wr["season"]}&nbsp;G{wr["war_number"]}' if wr.get("war_number") else f'S{wr["season"]}'
                 trs.append(
-                    f'<tr{" hidden" if ri >= BEST_PER_MAP else ""} tabindex="0" data-rar="{r.get("rar", "")}" data-attacks="{_attacks_attr(r["attacks"])}" data-map="{prefix}{m["image"]}" data-map-name="{html_escape(m["name"])}" '
+                    f'<tr{" hidden" if ri >= BEST_PER_MAP else ""} tabindex="0" data-rar="{r.get("rar", "")}" data-attacks="{_attacks_attr(r["attacks"], filterable=True)}" data-map="{prefix}{m["image"]}" data-map-name="{html_escape(m["name"])}" '
                     f'data-zone="{html_escape(ZONE_LABELS.get(r["zone"], r["zone"]))}" data-war="{html_escape(r["guild"])} · {label}"><td>{html_escape(r["player"])}</td>'
                     f'<td class="guild">{html_escape(r["guild"])}<small>{label} · {ZONE_LABELS.get(r["zone"], r["zone"])}{zone_tier_html(ZONE_LABELS.get(r["zone"], r["zone"]))}</small></td>'
                     f'<td class="comp">{comp}</td><td>{r["n"]}</td><td>{r["avg"]:.0f}</td>'
@@ -1608,7 +1632,7 @@ def render_defense_by_map(all_wars, prefix=""):
                 '<tr><th>Joueur</th><th class="guild">Guilde</th><th class="comp">Composition</th>'
                 '<th>Tokens</th><th>Score moy.</th><th>Échec</th><th class="buffs">Buffs</th></tr>'
             )
-            extra = len(rows) - BEST_PER_MAP
+            extra = min(len(rows), BEST_PER_MAP_MAX) - BEST_PER_MAP
             more = (
                 f'<button type="button" class="defense-more" aria-expanded="false" aria-label="Afficher les {extra} autres" '
                 f'data-extra="{extra}"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">'
@@ -1616,7 +1640,7 @@ def render_defense_by_map(all_wars, prefix=""):
                 'stroke-linecap="round" stroke-linejoin="round"/></svg></button>'
             ) if extra > 0 else ""
             blocks.append(
-                f'<details class="map-defense defense-block"{" open" if i == 0 else ""}><summary>'
+                f'<details class="map-defense defense-block" data-board="{i}" data-max="{BEST_PER_MAP_MAX}"{" open" if i == 0 else ""}><summary>'
                 f'<img class="map-thumb" src="{prefix}{m["image"]}" alt="" loading="lazy">'
                 f'<span class="map-name">{html_escape(m["name"])}</span>{badge}'
                 f'<span class="map-count">{len(guild_boards[board])} défense{"s" if len(guild_boards[board]) > 1 else ""}</span></summary>'
@@ -1629,7 +1653,8 @@ def render_defense_by_map(all_wars, prefix=""):
         title = "Nos défenses" if ours else f"Défenses de {guild}"
         navs.append(f'<a class="map-chip ns-chip opp-chip" data-boss="{slug}" href="#{slug}" title="{html_escape(title if ours else guild)}">{mark}'
                     f'<span class="oc-name">{html_escape(guild)}</span></a>')
-        sections.append(f'<section class="ns-boss opp-section" id="{slug}" data-boss="{slug}"><h2 class="opp-title">{mark}{html_escape(title)}</h2>' + "".join(blocks) + "</section>")
+        sections.append(f'<section class="ns-boss opp-section" id="{slug}" data-boss="{slug}"><h2 class="opp-title">{mark}{html_escape(title)}</h2>'
+                        + _defense_filters(order, guild_boards, prefix) + "".join(blocks) + '<p class="def-empty" hidden>Aucune défense avec ces filtres</p></section>')
     nav = '<nav class="map-filter ns-filter opp-nav" aria-label="Aller à une guilde">' + "".join(navs) + "</nav>"
     return (
         f'<div id="defense-map-wrap"><div class="ns-view" data-view="cur">{nav}{"".join(sections)}</div>'
@@ -2783,6 +2808,81 @@ def archetype_of(units, mow):
     return next((i for i, (_, cores) in enumerate(SIM_ARCHETYPES) if any(have.issuperset(core) for core in cores)), -1)
 
 
+ATTACK_ARCHETYPES = [  # the attacks' archetypes (filter of the Défenses page): name, unit whose portrait is the chip's logo, cores of three units (a machine of war
+    # counts). An attack belongs to the first archetype it holds all of one core of.
+    ("Blood Angels", "bloodDante", [["bloodMephiston", "bloodIntercessor", "bloodSanguinary"]]),  # Mephiston, Mataneo, Nicodemus
+    ("GSC", "genesPatriarch", [["genesBiophagus", "genesKelermorph", "genesPrimus"]]),  # Hollan, Judh, Isaak
+    ("TS", "thousAhriman", [["thousInfernalMaster", "thousTzaangor", "thousAhriman"],  # Abraxas, Yazaghor, Ahriman
+                            ["thousInfernalMaster", "thousTzaangor", "blackPossession"]]),  # Archimatos in Ahriman's place
+    ("DG", "deathBlightlord", [["deathBlightlord", "deathRotbone", "deathCrawler"]]),  # Maladus, Nauseous Rotbone, Plagueburst Crawler
+    ("AdMech", "admecManipulus", [["admecManipulus", "admecMarshall", "admecRuststalker"]]),  # Actus, Tan Gi'da, Exitor-Rho
+    ("Orks", "orksWarboss", [["orksRuntherd", "orksWarboss", "templHelbrecht"]]),  # Snotflogga, Gulgortz, Helbrecht
+    ("Ragnar", "spaceBlackmane", [["spaceBlackmane", "tauAunShi", "adeptExorcist"],  # Ragnar, Aun'Shi, Exorcist
+                                  ["spaceBlackmane", "tauAunShi", "worldKharn"]]),  # Kharn in the Exorcist's place
+    ("Astra", "astraYarrick", [["adeptHospitaller", "astraDreir", "astraYarrick"]]),  # Isabella, Dreir, Yarrick
+    ("Tau", "tauCrisis", [["tauCrisis", "eldarMauganRa", "ultraCalgar"],  # Re'vas, Maugan Ra, Calgar
+                          ["tauCrisis", "tauDarkstrider", "tauFarsight"]]),  # Re'vas, Darkstrider, Farsight
+    ("Psybomb", "thousDaemonPrince", [["deathTyphus", "thousTerminator", "thousDaemonPrince"]]),  # Typhus, Toth, Z'Kar
+]
+
+
+def attack_archetype_of(units, mow):
+    """Index in ATTACK_ARCHETYPES of an attack, -1 for none."""
+    have = set(units) | ({mow} if mow else set())
+    return next((i for i, (_, _, cores) in enumerate(ATTACK_ARCHETYPES) if any(have.issuperset(core) for core in cores)), -1)
+
+
+WAR_CORE_SHARE, WAR_FLEX_SHARE, WAR_FLEX_MAX = 60, 5, 6  # player pages: a character is Core from this share of an archetype's teams, Flex from that one
+WAR_MOW_SHARE, WAR_MOW_MAX = 10, 4  # machines of war listed (their own column)
+
+
+def war_archetype_units(all_wars):
+    """What the guilds we compare ourselves to (the combined opponents, not ours) really field in the defense and attack archetypes, for the player pages:
+    {"guilds": short names of those that have teams here, "groups": [(title, [(archetype, number of teams, Core, Flex, machines of war)])]}, each of the three lists being
+    [(unit id, % of the teams)]. A defense team counts once per war (however many tokens it took), an attack team once per token."""
+    defense, attack, seen, mows = {}, [], set(), set()
+    for w in all_wars:
+        result = w["result"]
+        our_idx = find_team_idx(result["guilds"], OUR_GUILD)
+        if our_idx is None:
+            continue
+        short = {}  # team -> short name of the guild, for the guilds counted
+        for t, info in result["guilds"].items():
+            if t != our_idx and _is_combined_opponent(info["name"]):
+                short[t] = next((v for k, v in (("Red Corsairs", "RC"), ("Ti'lath", "TC"), ("Bloody Rose", "BR"), ("Alpha Legion", "AL")) if k in info["name"]), info["name"])
+        for e in result["battle_events"]:
+            if not e.get("defender") or not e.get("att_units"):
+                continue
+            mows.update(m for m in (e["att_mow"], e["mow"]) if m)
+            if e["team"] in short:
+                attack.append(set(e["att_units"]) | ({e["att_mow"]} if e["att_mow"] else set()))
+                seen.add(short[e["team"]])
+            def_team = next(t for t in result["guilds"] if t != e["team"])
+            if def_team in short:
+                team = frozenset(e["units"]) | ({e["mow"]} if e["mow"] else set())
+                defense[(w["slug"], e["defender"], e["zone"], team)] = team
+                seen.add(short[def_team])
+
+    def rows(teams, archetypes):  # archetypes: [(name, cores)]
+        out = []
+        for name, cores in archetypes:
+            matching = [t for t in teams if any(t.issuperset(c) for c in cores)]
+            if not matching:
+                continue
+            share = Counter(u for t in matching for u in t)
+            ranked = [(u, round(100 * n / len(matching))) for u, n in sorted(share.items(), key=lambda kv: (-kv[1], kv[0]))]
+            chars = [x for x in ranked if x[0] not in mows]
+            core = [x for x in chars if x[1] >= WAR_CORE_SHARE][:5]  # a team holds 5 characters at most: with two variants, a 6th frequent one goes to Flex
+            out.append((name, len(matching), core,
+                        [x for x in chars if x[1] >= WAR_FLEX_SHARE and x not in core][:WAR_FLEX_MAX],
+                        [x for x in ranked if x[0] in mows and x[1] >= WAR_MOW_SHARE][:WAR_MOW_MAX]))
+        return sorted(out, key=lambda r: -r[1])  # the most seen first
+
+    return {"guilds": [s for s in ("RC", "TC", "BR", "AL") if s in seen],
+            "groups": [("Archétypes défense", rows(list(defense.values()), SIM_ARCHETYPES)),
+                       ("Archétypes attaque", rows(attack, [(name, cores) for name, _, cores in ATTACK_ARCHETYPES]))]}
+
+
 def build_simulation_data(all_wars):
     """Every attack of ours and of the opponents of the Attaques page (the combined guilds), compactly, for the Simulation page: [map, level, defense units (sorted), defense MoW,
     attacking units, attacking MoW, outcome (w / f / x), score, war, line rarity, defense units in lineup order, attacker, attacker's guild]. The lookup tables (units, maps, wars,
@@ -3604,7 +3704,7 @@ def render_replay_pages():
     print(f"Generated {n} replay page(s) (r/<id>.html)")
 
 
-def render_players_pages(war_rank=None, raid_rank=None, medals=None, badges=None, recaps=None):
+def render_players_pages(war_rank=None, raid_rank=None, medals=None, badges=None, recaps=None, war_metas=None):
     """docs/joueurs.html (member list) + docs/joueurs/<id>.html (one roster each),
     from the API payloads in data/rosters/ (see fetch_rosters.py). Skipped when there are none."""
     rosters = rosters_mod.load_rosters()
@@ -3621,7 +3721,7 @@ def render_players_pages(war_rank=None, raid_rank=None, medals=None, badges=None
     rosters_mod.write_boss_modals(rosters, DOCS_DIR)
     for r in rosters:
         html = render_page(
-            nav_active="players", title=r["name"], asset_prefix="../", body=rosters_mod.render_player_body(r, "../", war_recap=recaps, war=(war_rank or {}).get(r["uid"]), medals=(medals or {}).get(r["uid"]),
+            nav_active="players", title=r["name"], asset_prefix="../", body=rosters_mod.render_player_body(r, "../", war_recap=recaps, war_metas=war_metas, war=(war_rank or {}).get(r["uid"]), medals=(medals or {}).get(r["uid"]),
                                                 raid=(raid_rank or {}).get(r["uid"]), raid_known=bool(raid_rank), badges=(badges or {}).get(r["uid"], ())),
             back_link=back_link_html("../joueurs.html", "Joueurs"), title_class="", header_extra="", title_icon=rosters_mod.avatar_html(r["uid"], "../", "title-av"),
             header_action=(f'<span class="role-inline">· {roles[r["uid"]]}</span>' if r["uid"] in roles else ""), v=ASSETS_VERSION,
@@ -3735,7 +3835,7 @@ def main():
     render_defenses_page(all_wars)
     members = {r["uid"] for r in rosters_mod.load_rosters()}
     medals = compute_medals(seasons)
-    render_players_pages(war_rank, raid_rank=medals_mod.raid_ranking(members), medals=medals, badges=compute_badges(seasons, medals), recaps=war_recap(seasons, war_rank))
+    render_players_pages(war_rank, raid_rank=medals_mod.raid_ranking(members), medals=medals, badges=compute_badges(seasons, medals), recaps=war_recap(seasons, war_rank), war_metas=war_archetype_units(all_wars))
     render_profile_page()
     render_next_season_page()
     render_replay_page()
