@@ -1840,9 +1840,9 @@ def render_opponent_map(all_wars, prefix=""):
         title = "Nos attaques" if ours else f"Attaques de {g}"
         team_rows = [row for _, row in sorted(rows[g], key=lambda r: -r[0])]
         teams.append(team_rows)
-        pills = "".join(
-            f'<button type="button" class="chip{" active" if n == 0 else ""}" data-p="{atk["p"][uid]}">{html_escape(name)}</button>'
-            for n, (uid, name) in enumerate(sorted(attackers[g].items(), key=lambda kv: kv[1].lower()))
+        pills = '<button type="button" class="chip active" data-p="all">Tous les joueurs</button>' + "".join(
+            f'<button type="button" class="chip" data-p="{atk["p"][uid]}">{html_escape(name)}</button>'
+            for uid, name in sorted(attackers[g].items(), key=lambda kv: kv[1].lower())
         )
         navs.append(f'<a class="map-chip ns-chip opp-chip" data-boss="{slug}" href="#{slug}" title="{html_escape(title if ours else g)}">{mark}'
                     f'<span class="oc-name">{html_escape(OUR_GUILD_LABEL if ours else g)}</span></a>')

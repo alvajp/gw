@@ -31,16 +31,10 @@
       return units.map(function (i) { return portrait(i, false); }).join("") + portrait(mow, true);
     }
 
-    // Strategy page: the guild chips above the maps choose which opponents' attacks count (see opp-filter.js).
-    function chosenGuilds(block) {
-      if (block && block.dataset.guild) return [block.dataset.guild];  // one section per opponent guild
-      return Array.prototype.map.call(document.querySelectorAll("#opp-map-wrap .opp-filter .chip.active"), function (c) { return c.dataset.g; });
-    }
-
     document.querySelectorAll(".attacks-block").forEach(function (block) {
       const rows = d.t[parseInt(block.dataset.team, 10)] || [];
       const tbody = block.querySelector("tbody");
-      const byGuild = block.dataset.filter === "g";
+      const scroller = block.querySelector(".attacks-scroll");
 
       // Our section of the Attaques page: the filter lines ("" = all), combined.
       const filters = { res: "", map: "", arch: "", rep: false };
@@ -50,13 +44,7 @@
           (filters.arch === "" || String(r[12]) === filters.arch) && (!filters.rep || !!r[11]);
       }
 
-      // Exactly one player is shown at a time; rows are built only for that player.
-      function show(p) {
-        current = p;
-        const chosen = byGuild ? chosenGuilds(block) : null;
-        tbody.innerHTML = rows.filter(function (r) {
-          return String(r[0]) === p && (!byGuild || chosen.indexOf(d.g[r[9]]) >= 0) && keep(r);
-        }).map(function (r) {
+      function rowHtml(r) {
           const o = OUTCOME[r[1]] || OUTCOME.u;
           const map = r[8] >= 0 ? d.m[r[8]] : null;
           const mapHtml = (map ? '<img class="map-thumb" src="' + map[1] + '" alt="" loading="lazy">' : "") +
@@ -69,19 +57,36 @@
             '<td class="a-def">' + comp(r[5], r[6]) + "</td>" +
             '<td class="a-score ' + o[1] + '" title="' + o[0] + '">' + (r[11] ? '<a class="atk-playlink" href="' + d.r + "r/" + r[11] + '.html" title="Voir le replay"><span class="atk-playmark" aria-label="Replay disponible">▶</span></a>' : "") + r[2] + "</td>" +
             '<td class="a-map">' + mapHtml + "</td></tr>";
-        }).join("");
       }
+
+      // One player's attacks, or everybody's ("all"). Everybody's are thousands: they are built by batches, the next one when the list is scrolled near its end.
+      const BATCH = 100;
+      let pending = [];
+      function more() {
+        const part = pending.slice(0, BATCH);
+        pending = pending.slice(BATCH);
+        tbody.insertAdjacentHTML("beforeend", part.map(rowHtml).join(""));
+      }
+      function show(p) {
+        current = p;
+        pending = rows.filter(function (r) { return (p === "all" || String(r[0]) === p) && keep(r); });
+        tbody.innerHTML = pending.length ? "" : '<tr><td colspan="4">Aucune attaque avec ces filtres</td></tr>';
+        if (scroller) scroller.scrollTop = 0;
+        if (pending.length) more();
+      }
+      if (scroller) scroller.addEventListener("scroll", function () {
+        if (pending.length && scroller.scrollTop + scroller.clientHeight > scroller.scrollHeight - 600) more();
+      }, { passive: true });
 
       // A filter changed: only the players who have such an attack keep their pill; the one shown stays if it can, else the first one.
       function applyFilters() {
         const who = {};
         rows.forEach(function (r) { if (keep(r)) who[r[0]] = true; });
         const chips = Array.prototype.slice.call(block.querySelectorAll(".attacks-chips .chip"));
-        chips.forEach(function (c) { c.hidden = !who[c.dataset.p]; });
+        chips.forEach(function (c) { c.hidden = c.dataset.p !== "all" && !who[c.dataset.p]; });
         const act = chips.filter(function (c) { return !c.hidden && c.dataset.p === current; })[0] || chips.filter(function (c) { return !c.hidden; })[0];
         chips.forEach(function (c) { c.classList.toggle("active", c === act); });
         if (act) show(act.dataset.p);
-        else tbody.innerHTML = '<tr><td colspan="4">Aucune attaque avec ces filtres</td></tr>';
       }
       block.addEventListener("click", function (e) {
         const btn = e.target.closest("button[data-f]");
@@ -97,28 +102,8 @@
         applyFilters();
       });
 
-      // With guild chips: only the players who met a chosen guild get a pill; the first visible one is selected.
-      function refresh() {
-        const chosen = chosenGuilds(block);
-        const chips = block.querySelectorAll(".attacks-chips .chip");
-        chips.forEach(function (c) {
-          c.hidden = !(c.dataset.gs || "").split("|").some(function (g) { return chosen.indexOf(g) >= 0; });
-        });
-        let act = block.querySelector(".attacks-chips .chip.active:not([hidden])");
-        if (!act) {
-          chips.forEach(function (c) { c.classList.remove("active"); });
-          act = block.querySelector(".attacks-chips .chip:not([hidden])");
-          if (act) act.classList.add("active");
-        }
-        if (act) show(act.dataset.p); else tbody.innerHTML = "";
-      }
-      if (byGuild) {
-        refresh();
-        document.addEventListener("opp-change", refresh);
-      } else {
-        const first = block.querySelector(".attacks-chips .chip.active") || block.querySelector(".attacks-chips .chip");
-        if (first) show(first.dataset.p);
-      }
+      const first = block.querySelector(".attacks-chips .chip.active") || block.querySelector(".attacks-chips .chip");
+      if (first) show(first.dataset.p);
 
       block.querySelector(".attacks-chips").addEventListener("click", function (e) {
         const chip = e.target.closest(".chip[data-p]");
