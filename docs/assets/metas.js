@@ -59,6 +59,14 @@
     if (tog) return setView(tog);
     const head = e.target.closest(".pg-meta[data-sort], .pg-boss[data-sort]");
     if (head) return sortBy(head);
+    const more = e.target.closest(".meta-more");  // player page: the chevron shows / hides the other metas
+    if (more) {
+      const show = more.getAttribute("aria-expanded") !== "true";
+      more.closest(".rmetas").querySelectorAll(".meta-other").forEach(function (x) { x.hidden = !show; });
+      more.setAttribute("aria-expanded", String(show));
+      more.setAttribute("aria-label", show ? "Réduire" : "Afficher les autres métas");
+      return;
+    }
     const trigger = e.target.closest("[data-meta]");
     if (trigger) return open(trigger.dataset.meta);
     const dlg = e.target.closest("dialog.meta-modal");

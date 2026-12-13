@@ -1,6 +1,6 @@
 # Snapshot of the Google Sheet "Feuille d'armée JP" > tab "metas par boss" (the source of truth for the raid metas and the per-boss unit lists).
 # team|type (Core / Flex / Niche)|unit (sheet name)|rank (blank = machine of war)|stars|abilities|relic level|bosses that need the unit (sheet column names)
-# Niche units are not shown in the Metas view nor on the player pages, but they count for the bosses and primes that need them. Teams Rapid Assault, Forcasmo and Fire only feed the bosses.
+# Niche units are not shown in the Metas view (the player pages list them for the secondary teams, behind the chevron), but they count for the bosses and primes that need them. Teams Rapid Assault and Forcasmo only feed the bosses.
 Lavistodes|Core|Laviscus|A2|skulled|60/36||Magnus,Mortarion,Lion,Szarekh,Cawl,Dorn,Avatar,Screamer
 Lavistodes|Core|Kariyan|A2|skulled|60/60||Magnus,Mortarion,Lion,Szarekh,Cawl,Dorn,Avatar,Screamer
 Lavistodes|Core|Trajann|A2|3 étoiles bleues|50/60||Magnus,Mortarion,Lion,Szarekh,Cawl,Dorn,Avatar,Screamer
@@ -22,12 +22,12 @@ Battlesuit|Core|Lhykhis|A2|2 étoiles bleues|36/60||Magnus,Szarekh,Gazhghkull,Li
 Battlesuit|Core|Réa||skulled|50/60||Magnus,Lion
 Battlesuit|Flex|PBC||skulled|1/36||Szarekh,Gazhghkull
 Battlesuit|Flex|Anuphet|A2|1 étoile bleue|60/36|1|Magnus,Szarekh,Gazhghkull,Lion
-Battlesuit|Niche|Revas|A2|skulled|50/60|10|Menhirs
-Battlesuit|Niche|Farsight|A2|1 étoile bleue|60/60|6|Menhirs
-Battlesuit|Niche|Darkstrider|A2|2 étoiles bleues|35/60||Menhirs
-Battlesuit|Niche|Actus|A2|1 étoile bleue|50/36||Menhirs
-Battlesuit|Niche|Lhykhis|A2|2 étoiles bleues|36/60||Menhirs
-Battlesuit|Niche|Biovore||skulled|60/60||Menhirs
+Battlesuit|Niche|Revas|A2|skulled|50/60|10|Menhirs,WTP
+Battlesuit|Niche|Farsight|A2|1 étoile bleue|60/60|6|Menhirs,WTP
+Battlesuit|Niche|Darkstrider|A2|2 étoiles bleues|35/60||Menhirs,WTP
+Battlesuit|Niche|Actus|A2|1 étoile bleue|50/36||Menhirs,WTP
+Battlesuit|Niche|Lhykhis|A2|2 étoiles bleues|36/60||Menhirs,WTP
+Battlesuit|Niche|Biovore||skulled|60/60||Menhirs,WTP
 Neuro|Core|Abaddon|A2|1 étoile bleue|60/60||Lion,Forcas,Menhirs,Sybill,Riptide
 Neuro|Core|Neuro|A2|1 étoile bleue|35/60|10|Lion,Forcas,Menhirs,Tangida,Sybill,Riptide
 Neuro|Core|Abraxas|A2|1 étoile bleue|60/60|10|Lion,Forcas,Menhirs,Tangida,Sybill,Riptide
@@ -59,20 +59,13 @@ Rapid Assault|Niche|Trajann|A2|1 étoile bleue|50/60||Baraquiel,Actus
 Rapid Assault|Niche|Kharn|A2|1 étoile bleue|60/60||Baraquiel,Actus,Tankrazeur,Eldryon
 Rapid Assault|Niche|Dante|A2|1 étoile bleue|36/60||Baraquiel,Actus,Tankrazeur,Eldryon
 Rapid Assault|Niche|Biovore||skulled|60/60||Baraquiel,Actus,Tankrazeur,Eldryon
-Rapid Assault|Niche|Abaddon|A2|1 étoile bleue|60/60||Actus,Tankrazeur
-Rapid Assault|Niche|Helbrecht|A2|1 étoile bleue|60/60||Eldryon
-Rapid Assault|Niche|Aunshi|D3|1 étoile bleue|50/50||Baraquiel
-Rapid Assault|Niche|Lhykhis|A2|1 étoile bleue|36/60||Corrodius
-Rapid Assault|Flex|Boss G|A2|1 étoile bleue|60/60||Baraquiel
+Rapid Assault|Flex|Abaddon|A2|1 étoile bleue|60/60||Actus,Tankrazeur
+Rapid Assault|Flex|Helbrecht|A2|1 étoile bleue|60/60||Eldryon
+Rapid Assault|Flex|Aunshi|D3|1 étoile bleue|50/50||Baraquiel
+Rapid Assault|Flex|Lhykhis|A2|1 étoile bleue|36/60||Corrodius
 Forcasmo|Niche|Ragnar|A2|1 étoile bleue|60/60||Corrodius
 Forcasmo|Niche|Forcas|A2|1 étoile bleue|35/60||Corrodius
 Forcasmo|Niche|Asmodai|D3|1 étoile bleue|50/50||Corrodius
 Forcasmo|Niche|Aunshi|D3|1 étoile bleue|50/50||Corrodius
-Forcasmo|Niche|Calgar|D3|1 étoile bleue|50/50||Corrodius
+Forcasmo|Niche|Lhykhis|A2|2 étoiles bleues|36/60||Corrodius
 Forcasmo|Niche|FF||3 étoiles rouges|50/35||Corrodius
-Fire|Niche|Vindicta|D3|1 étoile bleue|50/50||WTP
-Fire|Niche|Thaddeus|D3|1 étoile bleue|35/35||WTP
-Fire|Niche|Re'vas|A2|1 étoile bleue|60/60||WTP
-Fire|Niche|Abraxas|A2|1 étoile bleue|60/60||WTP
-Fire|Niche|Ahriman|A2|1 étoile bleue|60/60||WTP
-Fire|Niche|Zkar||skulled|60/35||WTP

@@ -380,7 +380,7 @@ ROLES = ["Core", "Flex"]
 NICHE = "Niche"  # the sheet's third type: units kept for the bosses and primes only
 # Unit whose portrait symbolises each meta
 META_ICON = {"Lavistodes": "custoBladeChampion", "Neuro": "tyranNeurothrope", "Battlesuit": "tauCrisis", "Méchas": "admecRuststalker",
-             "Rapid Assault": "spaceBlackmane", "Forcasmo": "darkaCompanion", "Fire": "adeptRetributor"}
+             "Rapid Assault": "spaceBlackmane", "Forcasmo": "darkaCompanion"}
 ROLE_SHORT = {"Core": "Core", "Flex": "Flex"}
 
 
@@ -741,9 +741,19 @@ def render_raid_metas(units, prefix="../"):
     owned = {u["id"]: u for u in units}
     names = _unit_names()
     badges, rows, modals = "", "", ""
-    for idx, (team, roles) in enumerate(RAID_METAS):
+    # the four metas, then the sheet's other teams behind the chevron: their niche units stand as the Core, their Flex ones as the Flex
+    others = []
+    for team, roles in ALL_TEAMS.items():
+        if team in SHOWN_METAS:
+            continue
+        flex = roles.get("Flex", [])
+        seen = {i for i, _ in flex}
+        core = [(i, req) for i, req in roles.get("Core", []) + roles.get(NICHE, []) if not (i in seen or seen.add(i))]
+        others.append((team, {"Core": core, "Flex": flex}))
+    for idx, (team, roles) in enumerate(RAID_METAS + others):
+        extra, hidden = (" meta-other", " hidden") if idx >= len(RAID_METAS) else ("", "")
         pcts = _pct_html(meta_pcts(owned, roles))
-        badges += (f'<div class="mbadge" role="button" tabindex="0" data-meta="meta-{idx}" title="Voir la méthodologie">{_meta_icon(team, prefix)}'
+        badges += (f'<div class="mbadge{extra}"{hidden} role="button" tabindex="0" data-meta="meta-{idx}" title="Voir la méthodologie">{_meta_icon(team, prefix)}'
                    f'<div class="mbadge-body"><span class="mbadge-name">{escape(team)}</span><div class="mpcts">{pcts}</div></div></div>')
         got = dict(meta_pcts(owned, roles))
         cells = ""
@@ -752,11 +762,15 @@ def render_raid_metas(units, prefix="../"):
             pct = f'<span class="mrole-pct {_pct_class(got[role])}">{got[role]}%</span>' if role in got else ""
             title = f'<span class="mteam-title">{escape(team)}</span>' if role == ROLES[0] else ""  # the meta's name leads the Core cell
             cells += f'<td data-label="{role}"><div class="mcell-head">{title}{pct}</div><div class="munits">{inner}</div></td>'
-        rows += (f'<tr role="button" tabindex="0" data-meta="meta-{idx}" title="Voir le détail de {escape(team)}">{cells}</tr>')
+        row_class = f' class="{extra.strip()}"' if extra else ""
+        rows += (f'<tr{row_class}{hidden} role="button" tabindex="0" data-meta="meta-{idx}" title="Voir le détail de {escape(team)}">{cells}</tr>')
         modals += _meta_modal(idx, team, roles, owned, names, prefix)
+    more = (f'<button type="button" class="defense-more meta-more" aria-expanded="false" aria-label="Afficher les autres métas">'
+            '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><polyline points="6 9 12 15 18 9" fill="none" stroke="currentColor" stroke-width="2" '
+            'stroke-linecap="round" stroke-linejoin="round"/></svg></button>') if others else ""
     head = "".join(f"<th>{role}</th>" for role in ROLES)
     return (f'<div class="rmetas"><div class="mbadges">{badges}</div>'
-            f'<table class="mtable"><thead><tr>{head}</tr></thead><tbody>{rows}</tbody></table>{modals}{method_modal()}</div>')
+            f'<table class="mtable"><thead><tr>{head}</tr></thead><tbody>{rows}</tbody></table>{more}{modals}{method_modal()}</div>')
 
 
 ROMAN5 = ["I", "II", "III", "IV", "V"]
@@ -801,14 +815,24 @@ def _insignia(kind, label, info, prefix):
     return f'<a class="insignia" href="{prefix}{kind}.html" title="{tip}">{medal}<span class="ins-text"><b>{label}</b>{lines}</span></a>'
 
 
-def render_insignias(war, prefix="../", raid=None, extra="", raid_known=False):
+def render_insignias(war, prefix="../", raid=None, extra="", raid_known=False, uid=None, war_recap=None):
     """Insignias at the top of a player page: the player's rank in the guild's general war ranking (overall average points
     per war among the current members) and in the raid ranking (average of the per-season rankings; a placeholder X while
     there is no raid data)."""
     raid_html = (_insignia("raid", "Raid", raid, prefix) if raid_known else
                  f'<a class="insignia" href="{prefix}raid.html" title="Classement de raid : bientôt"><span class="ins-medal tier-none">X</span>'
                  '<span class="ins-text"><b>Raid</b><small>À venir</small></span></a>')
-    return f'<div class="insignias"><div class="ins-stack">{raid_html}{_insignia("war", "War", war, prefix)}</div>{extra}</div>'
+    recap = medals_mod.raid_ranking({r["uid"] for r in load_rosters()}) if raid and uid else {}
+    if uid in recap:  # a click on "Raid" opens this player's seasons recap (raid-attacks.js); the link stays for a new tab
+        data = medals_mod.raid_recap(recap)
+        data["p"] = {uid: data["p"][uid]}
+        raid_html = raid_html.replace('<a class="insignia" ', f'<a class="insignia" data-raid-recap="{uid}" data-base="{prefix}" ', 1)
+        raid_html += f'<script type="application/json" id="recap-data">{json.dumps(data, separators=(",", ":"))}</script>'
+    war_html = _insignia("war", "War", war, prefix)
+    if war_recap and uid in war_recap["p"]:  # the same for "War": this player's war seasons
+        war_html = war_html.replace('<a class="insignia" ', f'<a class="insignia" data-war-recap="{uid}" data-base="{prefix}" ', 1)
+        war_html += f'<script type="application/json" id="war-recap-data">{json.dumps({"p": {uid: war_recap["p"][uid]}}, separators=(",", ":"))}</script>'
+    return f'<div class="insignias"><div class="ins-stack">{raid_html}{war_html}</div>{extra}</div>'
 
 
 def _medal(kind, caption, sub, earned, tier, prefix, art=None, text=None, href=None, generic=False, frameless=False):
@@ -870,7 +894,7 @@ def render_medals(m, prefix="../", badges=()):
             '<div class="medals-row">' + "".join(primes) + "</div></div>")
 
 
-def render_player_body(r, prefix="../", war=None, medals=None, raid=None, raid_known=False, badges=()):
+def render_player_body(r, prefix="../", war=None, medals=None, raid=None, raid_known=False, badges=(), war_recap=None):
     units = r["units"]
     heroes = [u for u in units if not is_mow(u)]
     machines = sorted((u for u in units if is_mow(u)), key=_sort_key)
@@ -923,7 +947,7 @@ def render_player_body(r, prefix="../", war=None, medals=None, raid=None, raid_k
         f'<div class="chips">{chips}</div></div>'
     )
     return (
-        (render_insignias(war, prefix, raid=raid, raid_known=raid_known, extra=render_medals(medals, prefix, badges)) if medals_mod.GUILD == "ljp" else "")  # (the guild without war / raid history has no ranks nor medals)
+        (render_insignias(war, prefix, raid=raid, raid_known=raid_known, extra=render_medals(medals, prefix, badges), uid=r["uid"], war_recap=war_recap) if medals_mod.GUILD == "ljp" else "")  # (the guild without war / raid history has no ranks nor medals)
         + render_raid_metas(units, prefix) + summary + render_resources(r["inventory"], prefix)
         + controls + '<div class="roster-zone">'
         + '<div id="roster" class="roster">' + "".join(sections)

@@ -101,21 +101,20 @@
   }
   // raid.html: a click on a Saisons, Score or Jetons perdus cell opens the recap of the player's seasons (data embedded in the page, #recap-data): rank, attacks, tokens played / lost
   // and score of each season, then the mean score and the tokens lost in all.
-  function openRecap(td) {
+  // base: where the site's root is from the page; focus: the column clicked (raid.html: 3 = the score, 4 = the tokens lost)
+  function openRecap(uid, who, base, focus) {
     const holder = document.getElementById("recap-data");
-    const data = JSON.parse(holder.textContent), p = data.p[td.dataset.score];
+    const data = JSON.parse(holder.textContent), p = data.p[uid];
     if (!p) return;
-    const pill = td.closest("tr").querySelector(".player-btn");
-    const who = pill ? pill.textContent.trim() : "";
     const cls = function (r) { return r >= 0 ? " pos" : " neg"; };
     let rows = "", lost = 0;
     p.s.forEach(function (x) {
       lost += x[6] || 0;
-      rows += '<tr><td><a href="raid/' + x[0] + '.html">S' + x[0] + '</a></td><td class="atk-n">' + x[2] + " / " + x[3] + '</td><td class="atk-n">' + x[4] + '</td><td class="atk-n">' + x[5] + '</td><td class="atk-n">' +
+      rows += '<tr><td><a href="' + base + 'raid/' + x[0] + '.html">S' + x[0] + '</a></td><td class="atk-n">' + x[2] + " / " + x[3] + '</td><td class="atk-n">' + x[4] + '</td><td class="atk-n">' + x[5] + '</td><td class="atk-n">' +
         (x[6] === null ? "—" : x[6]) + '</td><td class="atk-n atk-rel' + cls(x[1]) + '">' + rel(x[1]) + "</td></tr>";
     });
-    const foot = '<tr class="sc-foot' + (td.cellIndex === 4 ? " sc-focus" : "") + '"><td>Jetons perdus</td><td class="atk-n"></td><td class="atk-n"></td><td class="atk-n"></td><td class="atk-n">' + lost + '</td><td class="atk-n"></td></tr>' +
-      '<tr class="sc-total' + (td.cellIndex === 3 ? " sc-focus" : "") + '"><td>Score moyen</td><td class="atk-n"></td><td class="atk-n"></td><td class="atk-n"></td><td class="atk-n"></td><td class="atk-n atk-rel' + cls(p.a) + '">' + rel(p.a) + "</td></tr>";
+    const foot = '<tr class="sc-foot' + (focus === 4 ? " sc-focus" : "") + '"><td>Jetons perdus</td><td class="atk-n"></td><td class="atk-n"></td><td class="atk-n"></td><td class="atk-n">' + lost + '</td><td class="atk-n"></td></tr>' +
+      '<tr class="sc-total' + (focus === 3 ? " sc-focus" : "") + '"><td>Score moyen</td><td class="atk-n"></td><td class="atk-n"></td><td class="atk-n"></td><td class="atk-n"></td><td class="atk-n atk-rel' + cls(p.a) + '">' + rel(p.a) + "</td></tr>";
     const dlg = document.createElement("dialog");
     dlg.className = "defense-modal atk-modal sc-modal";
     dlg.innerHTML = '<div class="dm-head"><div class="dm-title"><div class="dm-def"><span class="dm-def-player">' + esc(who) + '</span><span class="dm-def-zone"><span class="zone-text"><b>Récap des saisons</b><small>Rang ' + p.k +
@@ -127,13 +126,63 @@
     document.body.appendChild(dlg);
     dlg.showModal();
   }
+  // war.html: a click on a Moyenne cell opens the player's war seasons (data embedded in the page, #war-recap-data, see war_recap in generate_site.py)
+  function openWarRecap(uid, who, base) {
+    const p = JSON.parse(document.getElementById("war-recap-data").textContent).p[uid];
+    if (!p) return;
+    const share = function (v) {  // [successes, tokens]; green from 90 %, red under 80 %, no colour in between
+      if (!v[1]) return "—";
+      const pct = Math.round(100 * v[0] / v[1]);
+      return '<span class="' + (pct >= 90 ? "pct-hi" : pct < 80 ? "pct-lo" : "pct-mid") + '">' + pct + " %</span> <small>(" + v[1] + ")</small>";
+    };
+    const line = function (label, c) {  // [fiabilité, 2, 1, 0 Medicae, median score per token, wars]
+      return "<td>" + label + '</td><td class="atk-n">' + share(c[0]) + '</td><td class="atk-n">' + share(c[1]) + '</td><td class="atk-n">' + share(c[2]) + '</td><td class="atk-n">' + share(c[3]) +
+        '</td><td class="atk-n">' + (c[4] === null ? "—" : c[4]) + "</td>";
+    };
+    const rows = p.s.map(function (x) { return "<tr>" + line('<a href="' + base + 'seasons/' + x[0] + '.html">S' + x[0] + "</a>", x.slice(1)) + "</tr>"; }).join("");
+    const sub = (p.k ? "Rang " + p.k + " sur " + p.of + " · " : "") + p.s.length + " saison" + (p.s.length > 1 ? "s" : "") + " · " + p.t[5] + " guerre" + (p.t[5] > 1 ? "s" : "");
+    const dlg = document.createElement("dialog");
+    dlg.className = "defense-modal atk-modal sc-modal war-seasons";
+    dlg.innerHTML = '<div class="dm-head"><div class="dm-title"><div class="dm-def"><span class="dm-def-player">' + esc(who) + '</span><span class="dm-def-zone"><span class="zone-text"><b>Récap des saisons de war</b><small>' + sub +
+      '</small></span></span></div></div><button type="button" class="dm-close" aria-label="Fermer">×</button></div><div class="dm-body">' +
+      '<table class="atk-table sc-table"><thead><tr><th>Saison</th><th class="atk-n">Fiabilité</th><th class="atk-n">Wins 2 Medicae</th><th class="atk-n">Wins 1 Medicae</th><th class="atk-n">Wins 0 Medicae</th><th class="atk-n">Médiane par token</th></tr></thead><tbody>' +
+      rows + '</tbody><tfoot><tr class="sc-total">' + line("Ensemble", p.t) + "</tr></tfoot></table></div>";
+    dlg.addEventListener("click", function (e) { if (e.target === dlg || e.target.closest(".dm-close")) dlg.close(); });
+    dlg.addEventListener("close", function () { dlg.remove(); });
+    document.body.appendChild(dlg);
+    dlg.showModal();
+  }
   // capture phase: the row / column links of row-link.js must not run for these cells (drag-scroll.js, loaded before, swallows the click that ends a drag)
   document.addEventListener("click", function (e) {
     if (e.target.closest && e.target.closest("a.atk-playlink")) return;  // the play mark of a row of the best attacks (Metas pages) is a link to the replay: let it navigate
     const chip = e.target.closest && e.target.closest(".map-chip, .lvl-chip");
     if (chip && chip.closest(".map-filter, .lvl-filter")) return filter(chip);
+    const insignia = e.target.closest && e.target.closest("a[data-raid-recap]");  // a player page's "Raid"
+    if (insignia && !e.metaKey && !e.ctrlKey && !e.shiftKey && document.getElementById("recap-data")) {
+      e.preventDefault();
+      e.stopPropagation();
+      const title = document.getElementById("page-title");
+      return openRecap(insignia.dataset.raidRecap, title ? title.textContent.trim() : "", insignia.dataset.base);
+    }
+    const warInsignia = e.target.closest && e.target.closest("a[data-war-recap]");  // a player page's "War"
+    if (warInsignia && !e.metaKey && !e.ctrlKey && !e.shiftKey && document.getElementById("war-recap-data")) {
+      e.preventDefault();
+      e.stopPropagation();
+      const title = document.getElementById("page-title");
+      return openWarRecap(warInsignia.dataset.warRecap, title ? title.textContent.trim() : "", warInsignia.dataset.base);
+    }
     const sc = e.target.closest && e.target.closest("td[data-score]");
-    if (sc) { e.preventDefault(); e.stopPropagation(); return document.getElementById("recap-data") ? openRecap(sc) : openScore(sc); }
+    if (sc) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (document.getElementById("war-recap-data")) {
+        const name = sc.closest("tr").querySelector(".player-btn");
+        return openWarRecap(sc.dataset.score, name ? name.textContent.trim() : "", "");
+      }
+      if (!document.getElementById("recap-data")) return openScore(sc);
+      const pill = sc.closest("tr").querySelector(".player-btn");
+      return openRecap(sc.dataset.score, pill ? pill.textContent.trim() : "", "", sc.cellIndex);
+    }
     const td = e.target.closest && e.target.closest("td[data-atk]");
     if (!td) return;
     e.preventDefault();

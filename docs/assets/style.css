@@ -494,6 +494,16 @@ dialog.defense-modal::backdrop { background: rgba(0, 0, 0, 0.55); }
 .strategy-btn:hover { transform: translateY(-1px); box-shadow: 0 0 0 2px var(--team-us); }
 /* Defender modal: "Toutes / Ligne 1..5" pills filtering the attacks below (defense-filter.js). */
 .dm-row[hidden] { display: none; }
+.war-seasons .pct-hi { color: var(--win); }
+.war-seasons .pct-lo { color: var(--loss); }
+.war-seasons td small { color: var(--text-muted); font-weight: 400; }
+@media (max-width: 640px) {  /* six columns on a phone: tight cells, headers on two lines, the number of tokens under the share */
+  .war-seasons .sc-table th, .war-seasons .sc-table td { padding-left: 0.25rem; padding-right: 0.25rem; font-size: 0.78rem; white-space: nowrap; }
+  .war-seasons .sc-table thead th { white-space: normal; font-size: 0.62rem; line-height: 1.2; vertical-align: bottom; }
+  .war-seasons .sc-table td:first-child, .war-seasons .sc-table th:first-child { padding-left: 0.6rem; }
+  .war-seasons .sc-table td:last-child, .war-seasons .sc-table th:last-child { padding-right: 0.6rem; }
+  .war-seasons td small { display: block; font-size: 0.66rem; }
+}
 /* ---- polish: inline arrows, hover states ---- */
 .arrow { vertical-align: -2px; flex: none; }
 header a .arrow { margin-right: 0.4rem; }
@@ -944,6 +954,7 @@ dialog.method-modal { width: min(640px, calc(100vw - 2rem)); }
 .mm-none { color: var(--text-muted); font-size: 0.78rem; }
 /* Player page: the whole meta row of the table opens that meta's dialog. */
 .mtable tbody tr[data-meta] { cursor: pointer; }
+.rmetas .meta-other[hidden] { display: none; }  /* the other metas of a player page, until the chevron is clicked */
 /* same hover as the players list: accent tint + accent bar on the left */
 .mtable tbody tr[data-meta]:hover > *,
 .mtable tbody tr[data-meta]:focus-visible > * { background: color-mix(in srgb, var(--accent) 9%, var(--table-header-bg)); }

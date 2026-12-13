@@ -211,6 +211,18 @@ def raid_seasons():
     return out
 
 
+def raid_recap(ranking):
+    """The data of the "Récap des saisons" dialog (raid-attacks.js) for the players of a raid_ranking: per player, rank, mean score and, per season (latest first),
+    score, rank, field, attacks, tokens played and lost."""
+    seasons = raid_seasons()
+    order = sorted(seasons, reverse=True)
+    return {"per": TOKENS_PER_SEASON, "field": len(ranking),
+            "p": {uid: {"k": info["rank"], "a": round(info["avg_rel"] / 100, 6),
+                        "s": [[n, round(seasons[n]["players"][uid]["score"], 6), seasons[n]["players"][uid]["rank"], seasons[n]["field"], seasons[n]["players"][uid]["n"],
+                               seasons[n]["players"][uid]["tokens"], seasons[n]["players"][uid]["lost"]] for n in order if uid in seasons[n]["players"]]}
+                  for uid, info in ranking.items()}}
+
+
 def raid_ranking(members):
     """uid -> {rank, of, avg_season_rank, seasons, avg_rel} for the current members: the members ordered by their Score, the mean of
     their season scores (relative damage cut by the lost tokens, see raid_seasons), ties by the average season rank. The guild average is taken over the whole season."""

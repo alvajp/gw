@@ -11,6 +11,7 @@ import math
 import os
 import re
 import shutil
+import statistics
 import sys
 from collections import defaultdict, Counter
 
@@ -2280,7 +2281,7 @@ def render_season_average_table(season_numbers, season_stats, display_names, ave
     for rank, uid in enumerate(sorted(season_stats, key=lambda u: -averages[u]), 1):
         badge = rosters_mod.table_badge("war", (war_rank or {}).get(uid), "")
         cells = [f'<td class="rk">{badge or rank}</td>', name_cell(uid, display_names[uid], ""),
-                 f"<td{value_to_bg(rounded_avg[uid], avg_lo, avg_hi)}>{rounded_avg[uid]}</td>"]
+                 f'<td{value_to_bg(rounded_avg[uid], avg_lo, avg_hi)} data-score="{uid}" title="Récap des saisons">{rounded_avg[uid]}</td>']
         for season in season_numbers:
             val = season_values[season].get(uid)
             if val is None:
@@ -2641,6 +2642,45 @@ def render_boxplot_svg(display_names, distributions, active_uids, id_suffix=""):
     )
 
 
+def war_recap(seasons, war_rank=None):
+    """The data of the war "Récap des saisons" dialog (raid-attacks.js): per member and per season (latest first), and over all of them: the Fiabilité ((wins + finishes) /
+    all the tokens, an unused one counting against it), the victories only among the tokens played with 2, 1 and 0 Medicae (wars with per-battle data), and the median score
+    of the tokens played (0-1600, like the "Scores" chart; None for the hand-transcribed wars, which have no scores). A share is [successes, tokens]."""
+    def empty():
+        return {"ok": 0, "tokens": 0, "ms": {n: [0, 0] for n in ("2", "1", "0")}, "scores": [], "wars": 0}
+
+    by_player = defaultdict(lambda: defaultdict(empty))  # uid -> season (None = all of them) -> counters
+    for season, wars_in_season in seasons.items():
+        for w in wars_in_season:
+            result = w["result"]
+            our_idx = find_team_idx(result["guilds"], OUR_GUILD)
+            for uid, ps in result["player_stats"].items():
+                if ps["team"] != our_idx or gone(uid):
+                    continue
+                for c in (by_player[uid][season], by_player[uid][None]):
+                    c["ok"] += ps["win"] + ps["finish"]
+                    c["tokens"] += ps["win"] + ps["fail"] + ps["finish"] + ps["miss"]
+                    c["scores"].extend(ps.get("scores") or [])
+                    c["wars"] += 1
+            for e in result["battle_events"]:
+                n = str(e.get("buffs", {}).get("MS", 0))
+                if e["team"] != our_idx or gone(e["uid"]) or n not in ("2", "1", "0") or e["uid"] not in by_player:
+                    continue
+                for c in (by_player[e["uid"]][season], by_player[e["uid"]][None]):
+                    c["ms"][n][0] += 1 if e["tier"] == "win" else 0
+                    c["ms"][n][1] += 1
+
+    def row(c):
+        return [[c["ok"], c["tokens"]], c["ms"]["2"], c["ms"]["1"], c["ms"]["0"], round(statistics.median(c["scores"])) if c["scores"] else None, c["wars"]]
+
+    players = {}
+    for uid, per_season in by_player.items():
+        rank = (war_rank or {}).get(uid) or {}
+        players[uid] = {"k": rank.get("rank"), "of": rank.get("of"), "t": row(per_season[None]),
+                        "s": [[n] + row(per_season[n]) for n in sorted((n for n in per_season if n is not None), reverse=True)]}
+    return {"p": players}
+
+
 def render_index(seasons, active_uids=frozenset(), war_rank=None):
     season_numbers = sorted(seasons.keys(), reverse=True)  # latest season first, like the Raid table
     season_stats, display_names, totals, war_counts, averages, win_rate, tokens, buffs, maps_ = compute_season_averages(seasons)
@@ -2650,6 +2690,8 @@ def render_index(seasons, active_uids=frozenset(), war_rank=None):
     agg_milestones = aggregate_ms_milestones(all_wars_flat)
 
     body = f'<div id="table-wrap">{render_season_average_table(season_numbers, season_stats, display_names, averages, active_uids, war_rank)}</div>' + BAREME_EXPLAIN
+    body += ('<script type="application/json" id="war-recap-data">'
+             + json.dumps(war_recap(seasons, war_rank), separators=(",", ":")) + "</script>")  # read by raid-attacks.js (the war recap dialog)
     body += '<h2>Scores</h2>'
     body += render_average_chart(display_names, averages, win_rate, tokens, buffs, maps_, score_display_names, score_distributions, active_uids, scope="global", medicae=compute_medicae_reliability(all_wars_flat), win_only=compute_win_only_rate(all_wars_flat))
     body += render_chronologie_section(agg_events, agg_milestones, agg_display_names, relative=True, n_wars=_n_event_wars(all_wars_flat))
@@ -3045,11 +3087,7 @@ def render_raid_pages(all_wars):
                 lo, hi = bounds[n]
                 cells.append(f'<td{value_to_bg(p["score"], lo, hi)} data-atk="{uid}|{n}|" title="Rang {p["rank"]} sur {seasons[n]["field"]} · {p["n"]} attaques">{_fmt_rel(p["score"])}</td>')
         rows.append(f'<tr{player_row_attrs(uid, "")}>' + "".join(cells) + "</tr>")
-    recap = {"per": medals_mod.TOKENS_PER_SEASON, "field": len(ranking),
-             "p": {uid: {"k": info["rank"], "a": round(info["avg_rel"] / 100, 6),
-                         "s": [[n, round(seasons[n]["players"][uid]["score"], 6), seasons[n]["players"][uid]["rank"], seasons[n]["field"], seasons[n]["players"][uid]["n"],
-                                seasons[n]["players"][uid]["tokens"], seasons[n]["players"][uid]["lost"]] for n in season_order if uid in seasons[n]["players"]]}
-                   for uid, info in ranking.items()}}
+    recap = medals_mod.raid_recap(ranking)
     body = (f'<div class="table-scroll"><table class="sortable raid-table" data-atk-base="data/"><thead><tr>{"".join(head)}</tr></thead>'
             f'<tbody>{"".join(rows)}</tbody></table></div>' + RAID_EXPLAIN
             + f'<script type="application/json" id="recap-data">{json.dumps(recap, separators=(",", ":"))}</script>')  # read by raid-attacks.js (the seasons recap dialog)
@@ -3566,7 +3604,7 @@ def render_replay_pages():
     print(f"Generated {n} replay page(s) (r/<id>.html)")
 
 
-def render_players_pages(war_rank=None, raid_rank=None, medals=None, badges=None):
+def render_players_pages(war_rank=None, raid_rank=None, medals=None, badges=None, recaps=None):
     """docs/joueurs.html (member list) + docs/joueurs/<id>.html (one roster each),
     from the API payloads in data/rosters/ (see fetch_rosters.py). Skipped when there are none."""
     rosters = rosters_mod.load_rosters()
@@ -3583,7 +3621,7 @@ def render_players_pages(war_rank=None, raid_rank=None, medals=None, badges=None
     rosters_mod.write_boss_modals(rosters, DOCS_DIR)
     for r in rosters:
         html = render_page(
-            nav_active="players", title=r["name"], asset_prefix="../", body=rosters_mod.render_player_body(r, "../", war=(war_rank or {}).get(r["uid"]), medals=(medals or {}).get(r["uid"]),
+            nav_active="players", title=r["name"], asset_prefix="../", body=rosters_mod.render_player_body(r, "../", war_recap=recaps, war=(war_rank or {}).get(r["uid"]), medals=(medals or {}).get(r["uid"]),
                                                 raid=(raid_rank or {}).get(r["uid"]), raid_known=bool(raid_rank), badges=(badges or {}).get(r["uid"], ())),
             back_link=back_link_html("../joueurs.html", "Joueurs"), title_class="", header_extra="", title_icon=rosters_mod.avatar_html(r["uid"], "../", "title-av"),
             header_action=(f'<span class="role-inline">· {roles[r["uid"]]}</span>' if r["uid"] in roles else ""), v=ASSETS_VERSION,
@@ -3697,7 +3735,7 @@ def main():
     render_defenses_page(all_wars)
     members = {r["uid"] for r in rosters_mod.load_rosters()}
     medals = compute_medals(seasons)
-    render_players_pages(war_rank, raid_rank=medals_mod.raid_ranking(members), medals=medals, badges=compute_badges(seasons, medals))
+    render_players_pages(war_rank, raid_rank=medals_mod.raid_ranking(members), medals=medals, badges=compute_badges(seasons, medals), recaps=war_recap(seasons, war_rank))
     render_profile_page()
     render_next_season_page()
     render_replay_page()
