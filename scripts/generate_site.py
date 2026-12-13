@@ -2835,17 +2835,19 @@ def attack_archetype_of(units, mow):
 
 WAR_CORE_SHARE, WAR_FLEX_SHARE, WAR_FLEX_MAX = 60, 5, 6  # player pages: a character is Core from this share of an archetype's teams, Flex from that one
 WAR_MOW_SHARE, WAR_MOW_MAX = 10, 4  # machines of war listed (their own column)
+WAR_METAS_SINCE = 27  # first season counted
 
 
 def war_archetype_units(all_wars):
     """What the guilds we compare ourselves to (the combined opponents, not ours) really field in the defense and attack archetypes, for the player pages:
     {"guilds": short names of those that have teams here, "groups": [(title, [(archetype, number of teams, Core, Flex, machines of war)])]}, each of the three lists being
-    [(unit id, % of the teams)]. A defense team counts once per war (however many tokens it took), an attack team once per token."""
+    [(unit id, % of the teams)]. A defense team counts once per war (however many tokens it took), an attack team once per winning token (no finishes,
+    no fails). Only the seasons from WAR_METAS_SINCE on."""
     defense, attack, seen, mows = {}, [], set(), set()
     for w in all_wars:
         result = w["result"]
         our_idx = find_team_idx(result["guilds"], OUR_GUILD)
-        if our_idx is None:
+        if our_idx is None or w["season"] < WAR_METAS_SINCE:
             continue
         short = {}  # team -> short name of the guild, for the guilds counted
         for t, info in result["guilds"].items():
@@ -2855,7 +2857,7 @@ def war_archetype_units(all_wars):
             if not e.get("defender") or not e.get("att_units"):
                 continue
             mows.update(m for m in (e["att_mow"], e["mow"]) if m)
-            if e["team"] in short:
+            if e["team"] in short and e["tier"] == "win":
                 attack.append(set(e["att_units"]) | ({e["att_mow"]} if e["att_mow"] else set()))
                 seen.add(short[e["team"]])
             def_team = next(t for t in result["guilds"] if t != e["team"])
@@ -2879,9 +2881,9 @@ def war_archetype_units(all_wars):
                         [x for x in ranked if x[0] in mows and x[1] >= WAR_MOW_SHARE][:WAR_MOW_MAX]))
         return sorted(out, key=lambda r: -r[1])  # the most seen first
 
-    return {"guilds": [s for s in ("RC", "TC", "BR", "AL") if s in seen],
+    return {"since": WAR_METAS_SINCE, "guilds": [s for s in ("RC", "TC", "BR", "AL") if s in seen],
             "groups": [("Archétypes défense", rows(list(defense.values()), SIM_ARCHETYPES)),
-                       ("Archétypes attaque", rows(attack, [(name, cores) for name, _, cores in ATTACK_ARCHETYPES]))]}
+                       ("Archétypes attaque · wins seulement", rows(attack, [(name, cores) for name, _, cores in ATTACK_ARCHETYPES]))]}
 
 
 def build_simulation_data(all_wars):

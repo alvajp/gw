@@ -798,7 +798,7 @@ def render_war_metas(units, war_metas, prefix="../"):
             '<b>Méta War</b>'
             '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><polyline points="6 9 12 15 18 9" fill="none" stroke="currentColor" stroke-width="2" '
             'stroke-linecap="round" stroke-linejoin="round"/></svg></button>'
-            f'<div class="wmetas-body" hidden><table class="mtable wtable"><colgroup><col class="w-core"><col class="w-flex"><col class="w-mow"></colgroup><thead><tr class="wtable-title"><th colspan="{len(heads)}">Archétypes · % des équipes vues chez {escape(guilds)}</th></tr>'
+            f'<div class="wmetas-body" hidden><table class="mtable wtable"><colgroup><col class="w-core"><col class="w-flex"><col class="w-mow"></colgroup><thead><tr class="wtable-title"><th colspan="{len(heads)}">Archétypes · % des équipes vues chez {escape(guilds)} depuis S{war_metas["since"]}</th></tr>'
             f'<tr>{"".join(f"<th>{h}</th>" for h in heads)}</tr></thead><tbody>{rows}</tbody></table></div></div>')
 
 
