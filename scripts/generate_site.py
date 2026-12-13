@@ -1757,11 +1757,30 @@ def render_opponent_map(all_wars, prefix=""):
             atk[table][key] = len(atk[table])
         return atk[table][key]
 
+    our_rows, our_attackers, our_events = [], {}, []  # our own section: every attack of ours, whoever the opponent
+    replays = load_replay_index()
+
     for w in all_wars:
         result = w["result"]
         boards = result.get("boards") or {}
         our_idx = find_team_idx(result["guilds"], OUR_GUILD)
         opp_idx = next((t for t in result["guilds"] if t != our_idx), None)
+        if our_idx is not None:
+            war_tag = f'S{w["season"]} G{w["war_number"]}' if w.get("war_number") else f'S{w["season"]}'
+            mine = [e for e in result["battle_events"] if e["team"] == our_idx and e.get("defender") and e.get("att_units")]
+            players_all.update(result["players"])
+            our_events.append(mine)
+            for e in mine:
+                board = boards.get(e["zone"])
+                our_attackers[e["uid"]] = result["players"].get(e["uid"], {}).get("displayName", e["uid"])
+                our_rows.append((e["createdOn"], [
+                    aidx("p", e["uid"]), TIER_CODE.get(e["tier"], "u"), round(e["adj"]),
+                    [aidx("u", u) for u in e["att_units"]], aidx("u", e["att_mow"]) if e["att_mow"] else -1,
+                    [aidx("u", u) for u in e["units"]], aidx("u", e["mow"]) if e["mow"] else -1,
+                    aidx("z", f'{ZONE_LABELS.get(e["zone"], e["zone"])} · {war_tag}'),
+                    aidx("m", board) if board in MAPS_DB else -1, -1, e.get("rar", ""),
+                    replays.get(f'{e["uid"]}|{e["createdOn"]}', ""), e.get("buffs", {}).get("MS", 0),  # [12]: Medicae buffs on the attack
+                ]))
         if opp_idx is None or not result["battle_events"] or not boards:
             continue
         opp_name = result["guilds"][opp_idx]["name"]
@@ -1845,21 +1864,41 @@ def render_opponent_map(all_wars, prefix=""):
             f'<section class="ns-boss opp-section" id="{slugs[g]}" data-boss="{slugs[g]}"><h2 class="opp-title">{guild_badge(g, prefix)}Attaques de {html_escape(g)}</h2>'
             f'<div class="battlefield opp-one"><div class="battlefield-side side-0"><div class="battlefield-grid">{"".join(tiles)}</div>{under}</div></div></section>'
         )
-    nav = ('<nav class="map-filter ns-filter opp-nav" aria-label="Aller à une guilde adverse">'
+    our_mark = '<span class="oc-mark"></span>'
+    if our_rows:
+        pills = "".join(
+            f'<button type="button" class="chip{" active" if n == 0 else ""}" data-p="{atk["p"][uid]}">{html_escape(name)}</button>'
+            for n, (uid, name) in enumerate(sorted(our_attackers.items(), key=lambda kv: kv[1].lower()))
+        )
+        ms = "".join(
+            f'<button type="button" class="lvl-chip ms-chip" data-ms="{v}" aria-pressed="{"true" if not v else "false"}">{label}</button>'
+            for v, label in (("", "Tous"), ("2", "2 buffs Medicae"), ("1", "1 buff Medicae"), ("0", "0 buff Medicae"))
+        )
+        sections.append(
+            f'<section class="ns-boss opp-section" id="opp-us" data-boss="opp-us"><h2 class="opp-title">{our_mark}Nos attaques</h2>'
+            f'<div class="attacks-block attacks-plain" data-team="1"><div class="lvl-filter ms-filter" role="group" aria-label="Buffs Medicae">{ms}</div>'
+            f'<div class="chips attacks-chips timeline-player-chips">{pills}</div>'
+            '<div class="attacks-scroll"><table class="attacks-table"><thead><tr><th class="a-comp">Attaque</th><th class="a-def">Contre</th>'
+            '<th class="a-score">Score</th><th class="a-map">Map</th></tr></thead><tbody></tbody></table></div></div></section>'
+        )
+    nav = ('<nav class="map-filter ns-filter opp-nav" aria-label="Aller à une guilde">'
            + "".join(
                f'<a class="map-chip ns-chip opp-chip" data-boss="{slugs[g]}" href="#{slugs[g]}" title="{html_escape(g)}">{guild_badge(g, prefix)}<span class="oc-name">{html_escape(g)}</span></a>'
                for g in ordered)
+           + (f'<a class="map-chip ns-chip opp-chip" data-boss="opp-us" href="#opp-us" title="Nos attaques">{our_mark}<span class="oc-name">{html_escape(OUR_GUILD_LABEL)}</span></a>'
+              if our_rows else "")
            + "</nav>")
     data = {
         "u": list(atk["u"]), "p": list(atk["p"]), "z": list(atk["z"]), "g": list(atk["g"]),
         "m": [[MAPS_DB[b]["name"], prefix + MAPS_DB[b]["image"]] for b in atk["m"]],
-        "t": [atk_rows["us"]],
+        "t": [atk_rows["us"], [row for _, row in sorted(our_rows, key=lambda r: -r[0])]],  # ours: the latest first
+        "r": prefix,
     }
     script = ('<script type="application/json" id="attacks-data">'
               + json.dumps(data, separators=(",", ":"), ensure_ascii=False).replace("</", "<\\/") + "</script>")
     html = (f'<div id="opp-map-wrap"><div class="ns-view" data-view="cur">{nav}{"".join(sections)}</div>{script}'
             f'<script src="{prefix}assets/saison-prochaine.js?v={ASSETS_VERSION}"></script></div>')
-    return html, events_all, players_all
+    return html, events_all + our_events, players_all
 
 
 def build_attacks(result, our_idx, boards, prefix="../"):

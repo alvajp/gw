@@ -3021,6 +3021,8 @@ body[data-page="replay"]::before {
 .opp-section { margin: 0 0 2.5rem; }
 .opp-title { display: flex; align-items: center; gap: 0.7rem; margin: 0 0 0.9rem; font-size: 1.3rem; }
 .opp-one { grid-template-columns: minmax(0, 1fr); }
+.attacks-block.attacks-plain { display: block; }
+.ms-filter { margin: 0; }
 .opp-one .battlefield-grid { grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); }
 .opp-chip { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.25rem 0.8rem 0.25rem 0.35rem; font-size: 0.85rem; text-decoration: none; }
 .opp-chip .oc-name { white-space: nowrap; }
