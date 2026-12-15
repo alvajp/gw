@@ -14,6 +14,8 @@ key is not renewed; an optional "user_id" in the entry wins). Its rosters go to 
 A member with no key, or whose key the API refuses (HTTP 401 / 403: renewed, revoked), is a KEY PROBLEM: reported (and flagged as a warning in GitHub Actions) but
 never blocks the run, the other members are refreshed as usual. Anything else (network error, HTTP 5xx...) is a real failure.
 
+On GitHub Actions, a full run also deletes the rosters of members who are no longer in the keys file (the runner keeps the previous rosters in a cache).
+
 Usage: python3 scripts/fetch_rosters.py [--guild=cabale] [--strict] [name-or-user-id ...]   (names / ids given: only those members)   (--strict: exit 1 if a member failed for a real reason, or if no roster could be fetched at all; key problems alone do not fail it; used by the daily GitHub workflow)
 """
 import hashlib
@@ -88,6 +90,12 @@ def main():
         print("ok", data["player"]["details"]["name"], len(data["player"]["units"]), "units")
         time.sleep(0.3)
     print(f"{ok} roster(s) saved in {OUT_DIR}")
+    if os.environ.get("GITHUB_ACTIONS") and not only and players:  # CI only: a member who left the keys file (replaced by someone else) must not live on in the runner's cache of rosters
+        known = {p["user_id"] for p in players if p.get("user_id")}
+        for name in os.listdir(OUT_DIR):
+            if name.endswith(".json") and name[:-5] not in known:
+                os.remove(os.path.join(OUT_DIR, name))
+                print("removed the roster of a member no longer in the keys file")
     for label, why in key_problems:
         print("KEY PROBLEM", label, why, "(not blocking: its previous roster, if any, is kept)")
         if os.environ.get("GITHUB_ACTIONS"):
