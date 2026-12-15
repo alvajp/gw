@@ -2852,7 +2852,8 @@ WAR_ANCHORS = {  # per group, the character that leads an archetype (and is alwa
             "Orks": "templHelbrecht", "Ragnar": "spaceBlackmane", "Astra": "astraYarrick", "Tau": "tauCrisis", "Custodes": "custoTrajann", "DA": "darkaAzrael", "Psybomb": "thousTerminator"},
 }  # (attack: Mephiston, Judh, Winged Prime, Abraxas, Maladus, Tan Gi'da, Helbrecht, Ragnar, Yarrick, Re'vas, Trajann, Azrael, Toth)
 WAR_LABELS = {"TS": "Psy", "Blood Angels": "BA"}
-WAR_CORE_SHARE, WAR_FLEX_SHARE, WAR_FLEX_MAX = 50, 5, 6  # player pages: a character is Core from this share of an archetype's teams, Flex from that one
+WAR_CORE_SHARE, WAR_FLEX_SHARE, WAR_FLEX_MAX = 50, 10, 6  # player pages: a character is Core from this share of an archetype's teams, Flex from that one ...
+WAR_FLEX_TEAMS = 3  # ... provided it is seen in at least this many teams (7 % of 15 teams is one team)
 WAR_MOW_SHARE, WAR_MOW_MAX = 10, 4  # machines of war listed (their own column)
 WAR_METAS_SINCE = 27  # first season counted
 
@@ -2915,7 +2916,7 @@ def war_archetype_units(all_wars):
             core = sorted([x for x in chars if x[1] >= WAR_CORE_SHARE] + [anchor], key=lambda x: (-x[1], x is not anchor))[:5]  # by share, the archetype's character first among equals; a team holds 5 characters at most
             chars = [x for x in chars if x not in core]
             out.append((WAR_LABELS.get(name, name), len(matching), core,
-                        [x for x in chars if x[1] >= WAR_FLEX_SHARE and x not in core][:WAR_FLEX_MAX],
+                        [x for x in chars if x[1] >= WAR_FLEX_SHARE and share[x[0]] >= WAR_FLEX_TEAMS and x not in core][:WAR_FLEX_MAX],
                         [x for x in ranked if x[0] in mows and x[1] >= WAR_MOW_SHARE][:WAR_MOW_MAX]))
         return sorted(out, key=lambda r: -r[1])  # the most seen first
 
