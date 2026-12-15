@@ -2834,7 +2834,8 @@ ATTACK_ARCHETYPES = [  # the attacks' archetypes (filter of the Défenses page):
     ("Astra", "astraYarrick", [["adeptHospitaller", "astraDreir", "astraYarrick"]]),  # Isabella, Dreir, Yarrick
     ("Tau", "tauCrisis", [["tauCrisis", "eldarMauganRa", "ultraCalgar"],  # Re'vas, Maugan Ra, Calgar
                           ["tauCrisis", "tauDarkstrider", "tauFarsight"]]),  # Re'vas, Darkstrider, Farsight
-    ("Custodes", "custoTrajann", [["custoTrajann", "necroPlasmancer"], ["custoTrajann", "custoVexilusPraetor"]]),  # Trajann with Thutmose or Aesoth
+    ("Thutmose", "necroPlasmancer", [["custoTrajann", "necroPlasmancer"]]),  # Trajann, Thutmose (first: a team with Aesoth as well is a Thutmose one)
+    ("Custodes", "custoTrajann", [["custoTrajann", "custoVexilusPraetor"]]),  # Trajann, Aesoth
     ("DA", "darkaAzrael", [["darkaHellblaster", "darkaTerminator"]]),  # Sarquael, Baraqiel
     ("Psybomb", "thousDaemonPrince", [["deathTyphus", "thousTerminator", "thousDaemonPrince"]]),  # Typhus, Toth, Z'Kar
 ]
@@ -2850,7 +2851,7 @@ def attack_archetype_of(units, mow):
 WAR_ANCHORS = {  # per group, the character that leads an archetype (and is always in its Core): in all its teams, variants included, and the most specific to it (the largest share of the teams that field it are of this archetype)
     "def": {"Crimj": "genesPrimus", "Psybomb": "deathTyphus", "DA": "darkaAzrael", "Termis": "bloodTerminator", "Méchas": "necroChronomancer", "DG": "deathBlightlord"},  # Isaak, Typhus, Azrael, Cezare, Thothmek, Maladus
     "att": {"Blood Angels": "bloodMephiston", "GSC": "genesKelermorph", "Provocation": "votanUthar", "Tyrannide": "tyranWingedPrime", "TS": "thousInfernalMaster", "DG": "deathBlightlord", "AdMech": "admecMarshall",
-            "Orks": "templHelbrecht", "Ragnar": "spaceBlackmane", "Astra": "astraYarrick", "Tau": "tauCrisis", "Custodes": "custoTrajann", "DA": "darkaAzrael", "Psybomb": "thousTerminator"},
+            "Orks": "templHelbrecht", "Ragnar": "spaceBlackmane", "Astra": "astraYarrick", "Tau": "tauCrisis", "Thutmose": "necroPlasmancer", "Custodes": "custoTrajann", "DA": "darkaAzrael", "Psybomb": "thousTerminator"},
 }  # (attack: Mephiston, Judh, Winged Prime, Abraxas, Maladus, Tan Gi'da, Helbrecht, Ragnar, Yarrick, Re'vas, Trajann, Azrael, Toth)
 WAR_LABELS = {"TS": "Psy", "Blood Angels": "BA"}
 WAR_CORE_SHARE, WAR_FLEX_SHARE, WAR_FLEX_MAX = 50, 10, 6  # player pages: a character is Core from this share of an archetype's teams, Flex from that one ...
