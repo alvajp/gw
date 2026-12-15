@@ -60,6 +60,63 @@
     t.setAttribute("aria-expanded", String(open));
     t.parentElement.querySelector(".wmetas-body").hidden = !open;
   });
+  // Player page: a row of the "Méta War" table lists every team of that archetype seen at the guilds counted (docs/data/war-archetypes.json, fetched once).
+  let waData = null;
+  function esc(x) { return String(x).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+  function openArchetype(row) {
+    const wrap = row.closest(".wmetas"), prefix = wrap.dataset.prefix || "";
+    waData = waData || fetch(wrap.dataset.src).then(function (r) { return r.json(); });
+    waData.then(function (D) {
+      const key = row.dataset.wa, lines = D.e[key] || [], isDef = key.charAt(0) === "d", label = key.slice(2);
+      const team = function (units, mow) {
+        return '<span class="wa-comp">' + units.map(function (u) { return unit(u, false); }).join("") + (mow ? unit(mow, true) : "") + "</span>";
+      };
+      const unit = function (u, mow) {
+        const x = D.u[u];
+        return x ? '<img class="wa-unit' + (mow ? " mow" : "") + '" src="' + prefix + x[1] + '" alt="' + esc(x[0]) + '" title="' + esc(x[0]) + '" loading="lazy">' : '<span class="wa-unit">?</span>';
+      };
+      const map = function (b) {
+        const m = D.b[b];
+        return m ? '<span class="wa-map"><img src="' + prefix + m[1] + '" alt="" loading="lazy"><span>' + esc(m[0]) + "</span></span>" : "—";
+      };
+      const war = function (l) { return '<a href="' + prefix + "wars/" + l[4] + '.html">S' + l[2] + " · G" + l[3] + "</a>"; };
+      const TIER = { win: ["Win", "wa-w"], finish: ["Finish", "wa-f"], fail: ["Fail", "wa-x"] };
+      let head, body;
+      if (isDef) {
+        head = "<th>Joueur</th><th>Guerre</th><th>Map</th><th>Équipe</th>";
+        body = lines.map(function (l) {
+          return "<tr><td>" + esc(l[0]) + " <small>" + l[1] + "</small></td><td>" + war(l) + "</td><td>" + map(l[5]) + "</td><td>" + team(l[6], l[7]) + "</td></tr>";
+        }).join("");
+      } else {
+        head = "<th>Joueur</th><th>Guerre</th><th>Résultat</th><th>Attaque</th><th>Contre</th><th>Map</th>";
+        body = lines.map(function (l) {
+          const t = TIER[l[5]] || [l[5], ""];
+          return "<tr><td>" + esc(l[0]) + " <small>" + l[1] + "</small></td><td>" + war(l) + '</td><td><span class="wa-tier ' + t[1] + '">' + t[0] + "</span> <small>" + l[6] + "</small></td><td>" +
+            team(l[7], l[8]) + "</td><td>" + team(l[10], l[11]) + " <small>" + esc(l[9]) + "</small></td><td>" + map(l[12]) + "</td></tr>";
+        }).join("");
+      }
+      const sub = lines.length + (isDef ? " défense" : " attaque") + (lines.length > 1 ? "s" : "") + " vue" + (lines.length > 1 ? "s" : "") + " chez " + wrap.dataset.guilds + " depuis S" + wrap.dataset.since;
+      const arrow = '<svg class="arrow" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"/></svg>';
+      const see = '<a class="mm-roster-btn dm-see" href="' + prefix + (isDef ? "defenses.html" : "strategie.html") + '">' + (isDef ? "Voir les défenses" : "Voir les attaques") + arrow + "</a>";  // the Défenses / Attaques page
+      const dlg = document.createElement("dialog");
+      dlg.className = "defense-modal atk-modal sc-modal war-seasons war-arch";
+      dlg.innerHTML = '<div class="dm-head"><div class="dm-title"><div class="dm-def"><span class="dm-def-player">' + esc(label) + '</span><span class="dm-def-zone"><span class="zone-text"><b>' +
+        (isDef ? "Défense" : "Attaque") + "</b><small>" + sub + '</small></span></span></div></div>' + see + '<button type="button" class="dm-close" aria-label="Fermer">×</button></div><div class="dm-body">' +
+        '<table class="atk-table sc-table wa-table"><thead><tr>' + head + "</tr></thead><tbody>" + body + "</tbody></table></div>";
+      dlg.addEventListener("click", function (ev) { if (ev.target === dlg || ev.target.closest(".dm-close")) dlg.close(); });
+      dlg.addEventListener("close", function () { dlg.remove(); });
+      document.body.appendChild(dlg);
+      dlg.showModal();
+    });
+  }
+  document.addEventListener("click", function (e) {
+    const row = e.target.closest && e.target.closest("tr[data-wa]");
+    if (row && !e.target.closest("a")) openArchetype(row);
+  });
+  document.addEventListener("keydown", function (e) {
+    const row = e.target.closest && e.target.closest("tr[data-wa]");
+    if (row && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openArchetype(row); }
+  });
   document.addEventListener("click", function (e) {
     const bc = e.target.closest(".pg-bcell[data-bm]");
     if (bc) return openBoss(bc);

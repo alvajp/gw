@@ -734,6 +734,10 @@ def _pct_html(pcts):
     return "".join(f'<span class="mpct"><small>{ROLE_SHORT[r]}</small><b>{v}%</b></span>' for r, v in pcts)
 
 
+CHEVRON = ('<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><polyline points="6 9 12 15 18 9" fill="none" stroke="currentColor" stroke-width="2" '
+           'stroke-linecap="round" stroke-linejoin="round"/></svg>')
+
+
 def render_raid_metas(units, prefix="../"):
     """Raid metas: a table (one row per meta, columns Core / Flex, each with its completion % above the units this
     player owns; the meta's name leads the Core cell, next to its %; click a row = methodology dialog). On phones the table is hidden and the completion badges
@@ -751,7 +755,7 @@ def render_raid_metas(units, prefix="../"):
         core = [(i, req) for i, req in roles.get("Core", []) + roles.get(NICHE, []) if not (i in seen or seen.add(i))]
         others.append((team, {"Core": core, "Flex": flex}))
     for idx, (team, roles) in enumerate(RAID_METAS + others):
-        extra, hidden = (" meta-other", " hidden") if idx >= len(RAID_METAS) else ("", "")
+        extra, hidden = (" meta-other", "") if idx >= len(RAID_METAS) else ("", "")  # the sheet's other teams are shown with the four metas, under the "Méta Raid" head
         pcts = _pct_html(meta_pcts(owned, roles))
         badges += (f'<div class="mbadge{extra}"{hidden} role="button" tabindex="0" data-meta="meta-{idx}" title="Voir la méthodologie">{_meta_icon(team, prefix)}'
                    f'<div class="mbadge-body"><span class="mbadge-name">{escape(team)}</span><div class="mpcts">{pcts}</div></div></div>')
@@ -765,17 +769,16 @@ def render_raid_metas(units, prefix="../"):
         row_class = f' class="{extra.strip()}"' if extra else ""
         rows += (f'<tr{row_class}{hidden} role="button" tabindex="0" data-meta="meta-{idx}" title="Voir le détail de {escape(team)}">{cells}</tr>')
         modals += _meta_modal(idx, team, roles, owned, names, prefix)
-    more = (f'<button type="button" class="defense-more meta-more" aria-expanded="false" aria-label="Afficher les autres métas">'
-            '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><polyline points="6 9 12 15 18 9" fill="none" stroke="currentColor" stroke-width="2" '
-            'stroke-linecap="round" stroke-linejoin="round"/></svg></button>') if others else ""
     head = "".join(f"<th>{role}</th>" for role in ROLES)
-    return (f'<div class="rmetas"><div class="mbadges">{badges}</div>'
-            f'<table class="mtable"><thead><tr>{head}</tr></thead><tbody>{rows}</tbody></table>{more}{modals}{method_modal()}</div>')
+    # like the war table below it: one big centred "Méta Raid" head that opens the whole table (metas.js)
+    return ('<div class="wmetas"><button type="button" class="wmetas-toggle" aria-expanded="false"><b>Méta Raid</b>' + CHEVRON + '</button>'
+            f'<div class="wmetas-body" hidden><div class="rmetas"><div class="mbadges">{badges}</div>'
+            f'<table class="mtable"><thead><tr>{head}</tr></thead><tbody>{rows}</tbody></table>{modals}{method_modal()}</div></div></div>')
 
 
 def render_war_metas(units, war_metas, prefix="../"):
-    """The war archetypes of a player page, apart from the raid metas: one row "Méta War" that opens the whole table (metas.js). Columns: Core and Flex characters, machines
-    of war; under each unit the player's version of it, then the share of the archetype's teams that field it (generate_site.war_archetype_units). No required stats exist for
+    """The war archetypes of a player page, apart from the raid metas: one row "Méta War" that opens the whole table (metas.js). Columns: Core (the archetype's name, its character first, then the others
+    that most teams field) and Flex characters, the machines of war; under each unit the player's version of it, then the share of the archetype's teams that field it (generate_site.war_archetype_units). No required stats exist for
     these teams, hence no completion %."""
     if not war_metas:
         return ""
@@ -784,7 +787,7 @@ def render_war_metas(units, war_metas, prefix="../"):
     guilds = ", ".join(war_metas["guilds"])
     heads = ("Core", "Flex", "Machines")
     rows = ""
-    for group, archetypes in war_metas["groups"]:
+    for gi, (group, archetypes) in enumerate(war_metas["groups"]):
         rows += f'<tr class="mgroup"><th colspan="{len(heads)}">{escape(group)}</th></tr>'
         for name, count, *lists in archetypes:
             cells = ""
@@ -793,11 +796,8 @@ def render_war_metas(units, war_metas, prefix="../"):
                                 for uid, pct in members) or '<span class="mnone">—</span>'
                 title = f'<span class="mteam-title">{escape(name)}</span><small class="mwar-n">{count} équipes</small>' if i == 0 else ""
                 cells += f'<td data-label="{head}"><div class="mcell-head">{title}</div><div class="munits">{inner}</div></td>'
-            rows += f"<tr>{cells}</tr>"
-    return ('<div class="wmetas"><button type="button" class="wmetas-toggle" aria-expanded="false">'
-            '<b>Méta War</b>'
-            '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><polyline points="6 9 12 15 18 9" fill="none" stroke="currentColor" stroke-width="2" '
-            'stroke-linecap="round" stroke-linejoin="round"/></svg></button>'
+            rows += f'<tr role="button" tabindex="0" data-wa="{"da"[gi]}:{escape(name)}" title="Voir les équipes de cet archétype">{cells}</tr>'  # a click lists the teams seen (metas.js)
+    return (f'<div class="wmetas" data-src="{prefix}{war_metas.get("data", "")}" data-prefix="{prefix}" data-since="{war_metas["since"]}" data-guilds="{escape(guilds)}"><button type="button" class="wmetas-toggle" aria-expanded="false"><b>Méta War</b>' + CHEVRON + '</button>'
             f'<div class="wmetas-body" hidden><table class="mtable wtable"><colgroup><col class="w-core"><col class="w-flex"><col class="w-mow"></colgroup><thead><tr class="wtable-title"><th colspan="{len(heads)}">Archétypes · % des équipes vues chez {escape(guilds)} depuis S{war_metas["since"]}</th></tr>'
             f'<tr>{"".join(f"<th>{h}</th>" for h in heads)}</tr></thead><tbody>{rows}</tbody></table></div></div>')
 

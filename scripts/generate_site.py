@@ -6,6 +6,7 @@ Usage: python3 scripts/generate_site.py
 """
 import datetime
 import glob
+import hashlib
 import json
 import math
 import os
@@ -2377,9 +2378,9 @@ OUTCOME_SUBS = [("", "Victoire ou finish"), ("w", "Victoire seulement")]  # ... 
 
 
 def compute_medicae_reliability(wars_list):
-    """Medicae buffs on the attack ("2" / "1" / "0") -> ({"": share of those tokens that won or finished, "w": share that won}, both by uid, and uid -> number of those
-    tokens). Only played tokens of wars with per-battle data count (an unused token has no buff, and the hand-transcribed wars have no battles)."""
-    done, won, total = (defaultdict(lambda: defaultdict(int)) for _ in range(3))
+    """Medicae buffs on the attack ("2" / "1" / "0") -> ({"": share of those tokens that won or finished, "w": share that won out of those that did not finish}, both by uid, and
+    the same keys -> uid -> number of tokens the share is taken over). Only played tokens of wars with per-battle data count (an unused token has no buff, and the hand-transcribed wars have no battles)."""
+    done, won, total, no_finish = (defaultdict(lambda: defaultdict(int)) for _ in range(4))
     for w in wars_list:
         result = w["result"]
         our_idx = find_team_idx(result["guilds"], OUR_GUILD)
@@ -2390,11 +2391,14 @@ def compute_medicae_reliability(wars_list):
             total[n][e["uid"]] += 1
             done[n][e["uid"]] += 0 if e["fail"] else 1
             won[n][e["uid"]] += 1 if e["tier"] == "win" else 0
-    return {n: ({"": {u: done[n][u] / c for u, c in total[n].items()}, "w": {u: won[n][u] / c for u, c in total[n].items()}}, dict(total[n])) for n in total}
+            no_finish[n][e["uid"]] += 0 if e["tier"] == "finish" else 1
+    # the win-only share leaves the finishes out of the tokens it is taken over (a win out of the wins and the fails)
+    return {n: ({"": {u: done[n][u] / c for u, c in total[n].items()}, "w": {u: won[n][u] / c for u, c in no_finish[n].items() if c}},
+                {"": dict(total[n]), "w": {u: c for u, c in no_finish[n].items() if c}}) for n in total}
 
 
 def compute_win_only_rate(wars_list):
-    """uid -> wins / all their tokens (an unused one counts against it), the "Victoire seulement" twin of the win rate of compute_wars_averages."""
+    """uid -> wins / their tokens that were not finishes (an unused one counts against it): the odds of winning outside the finishes, the "Victoire seulement" twin of the win rate of compute_wars_averages."""
     wins, tokens = defaultdict(int), defaultdict(int)
     for w in wars_list:
         result = w["result"]
@@ -2403,8 +2407,8 @@ def compute_win_only_rate(wars_list):
             if ps["team"] != our_idx or gone(uid):
                 continue
             wins[uid] += ps["win"]
-            tokens[uid] += ps["win"] + ps["fail"] + ps["finish"] + ps["miss"]
-    return {u: wins[u] / n if n else 0.0 for u, n in tokens.items()}
+            tokens[uid] += ps["win"] + ps["fail"] + ps["miss"]
+    return {u: wins[u] / n for u, n in tokens.items() if n}
 
 
 def render_average_chart(
@@ -2494,11 +2498,11 @@ def render_average_chart(
             if n:
                 rates, counts = medicae.get(n, ({}, {}))
                 values = rates.get(res, {})
-                names = {u: f"{display_names.get(u, u)} ({counts[u]})" for u in values}  # the number of tokens follows each name
-                legend = f"{what} sur les jetons joués avec {n} buff{'s' if n == '2' else ''} Medicae (entre parenthèses : nombre de jetons)"
+                names = {u: f"{display_names.get(u, u)} ({counts[res][u]})" for u in values}  # the number of tokens follows each name
+                legend = f"{what}{', hors finishes,' if res else ''} sur les jetons joués avec {n} buff{'s' if n == '2' else ''} Medicae (entre parenthèses : nombre de jetons)"
             else:
                 values, names = (win_only if res else win_rate) or {}, display_names
-                legend = f"Probabilité de {what.lower()} sur un token"
+                legend = "Probabilité de victoire sur un token, hors finishes" if res else f"Probabilité de {what.lower()} sur un token"
             svg = render_metric_svg("victoire", names, values, active_uids, pct, id_suffix=f"-ms{n}{res}")
             charts.append(f'<div class="chart-scroll" data-metric="victoire" data-ms="{n}" data-res="{res}" data-legend="{html_escape(legend)}" style="display:none">'
                           f'{svg or "<p class=mnone>Aucun jeton joué avec ce buff</p>"}</div>')
@@ -2669,10 +2673,10 @@ def render_boxplot_svg(display_names, distributions, active_uids, id_suffix=""):
 
 def war_recap(seasons, war_rank=None):
     """The data of the war "Récap des saisons" dialog (raid-attacks.js): per member and per season (latest first), and over all of them: the Fiabilité ((wins + finishes) /
-    all the tokens, an unused one counting against it), the same with the victories only, the victories only among the tokens played with 2, 1 and 0 Medicae (wars with per-battle data), and the median score
+    all the tokens, an unused one counting against it), the same with the victories only and the finishes left out of the tokens (the odds of winning outside the finishes), the same among the tokens played with 2, 1 and 0 Medicae (wars with per-battle data), and the median score
     of the tokens played (0-1600, like the "Scores" chart; None for the hand-transcribed wars, which have no scores). A share is [successes, tokens]."""
     def empty():
-        return {"ok": 0, "win": 0, "tokens": 0, "ms": {n: [0, 0] for n in ("2", "1", "0")}, "scores": [], "wars": 0}
+        return {"ok": 0, "win": 0, "tokens": 0, "nf": 0, "ms": {n: [0, 0] for n in ("2", "1", "0")}, "scores": [], "wars": 0}
 
     by_player = defaultdict(lambda: defaultdict(empty))  # uid -> season (None = all of them) -> counters
     for season, wars_in_season in seasons.items():
@@ -2685,6 +2689,7 @@ def war_recap(seasons, war_rank=None):
                 for c in (by_player[uid][season], by_player[uid][None]):
                     c["ok"] += ps["win"] + ps["finish"]
                     c["win"] += ps["win"]
+                    c["nf"] += ps["win"] + ps["fail"] + ps["miss"]
                     c["tokens"] += ps["win"] + ps["fail"] + ps["finish"] + ps["miss"]
                     c["scores"].extend(ps.get("scores") or [])
                     c["wars"] += 1
@@ -2693,11 +2698,12 @@ def war_recap(seasons, war_rank=None):
                 if e["team"] != our_idx or gone(e["uid"]) or n not in ("2", "1", "0") or e["uid"] not in by_player:
                     continue
                 for c in (by_player[e["uid"]][season], by_player[e["uid"]][None]):
-                    c["ms"][n][0] += 1 if e["tier"] == "win" else 0
-                    c["ms"][n][1] += 1
+                    if e["tier"] != "finish":  # a finish is neither a win nor counted against the win odds
+                        c["ms"][n][0] += 1 if e["tier"] == "win" else 0
+                        c["ms"][n][1] += 1
 
     def row(c):
-        return [[c["ok"], c["tokens"]], [c["win"], c["tokens"]], c["ms"]["2"], c["ms"]["1"], c["ms"]["0"], round(statistics.median(c["scores"])) if c["scores"] else None, c["wars"]]
+        return [[c["ok"], c["tokens"]], [c["win"], c["nf"]], c["ms"]["2"], c["ms"]["1"], c["ms"]["0"], round(statistics.median(c["scores"])) if c["scores"] else None, c["wars"]]
 
     players = {}
     for uid, per_season in by_player.items():
@@ -2785,18 +2791,20 @@ def render_strategy_index(all_wars):
 
 ZONE_TIER_KEY = {label: key for key, (_name, _caps, labels) in ZONE_TIERS.items() for label in labels}  # zone label -> "hero" / "elite" / "veteran"
 SIM_TIERS = [("hero", "Héros", "m"), ("elite", "Élite", "l"), ("veteran", "Vétéran", "e")]  # key, name, badge of the zone's higher rarity
-SIM_ARCHETYPES = [  # the defenses' archetypes of the Simulation page: name, then its cores of three units (a machine of war counts). A line belongs to an archetype when it
-    # holds all of one of its cores; the first core is the one the page shows.
-    ("Crimj", [["adeptCelestine", "genesKelermorph", "genesPrimus"]]),  # Celestine, Judh, Isaak
-    ("Psybomb", [["deathTyphus", "thousTerminator", "thousDaemonPrince"]]),  # Typhus, Toth, Z'Kar
-    ("Termis", [["astarLysander", "bloodTerminator", "blackForgefiend"]]),  # Lysander, Cezare, Forgefiend
+SIM_ARCHETYPES = [  # the defenses' archetypes of the Simulation page: name, then its cores of two or three units (a machine of war counts). A line belongs to the first archetype
+    # of which it holds all of one core; the first core is the one the page shows.
+    ("Crimj", [["genesKelermorph", "genesPrimus"]]),  # Judh, Isaak (with or without Celestine)
+    ("Psybomb", [["deathTyphus", "thousTerminator"],  # Typhus, Toth
+                 ["deathTyphus", "spaceStormcaller"], ["deathTyphus", "emperLucius"], ["deathTyphus", "thousSekhetar"]]),  # Typhus with Njal, Lucius or Sekhetar Robot instead of Toth
+    ("DA", [["darkaAzrael", "darkaHellblaster", "darkaTerminator"],  # Azrael, Sarquael, Baraqiel
+            ["astraDreir", "darkaHellblaster", "darkaTerminator"]]),  # Dreir in Azrael's place
+    ("Termis", [["astarLysander", "bloodTerminator"],  # Lysander, Cezare
+                ["darkaHellblaster", "darkaTerminator"], ["bloodTerminator", "darkaTerminator"]]),  # Sarquael, Baraqiel; Cezare, Baraqiel (after DA: Azrael's teams have those two as well)
     ("Méchas", [["necroChronomancer", "orksWarboss", "necroReanimator"],  # Thothmek, Boss G (Gulgortz), Reanimator
                 ["admecDestroyer", "necroPlasmancer", "necroReanimator"]]),  # Sy-gex, Thutmose, Reanimator
     ("DG", [["deathBlightlord", "deathRotbone", "blackAbaddon"],  # Maladus, Nauseous Rotbone, Abaddon
             ["deathBlightbringer", "deathBlightlord", "deathRotbone"],  # Corrodius, Maladus, Nauseous Rotbone
             ["blackAbaddon", "emperNoiseMarine", "worldKharn"]]),  # Abaddon, Shiron, Kharn
-    ("DA", [["darkaAzrael", "darkaHellblaster", "darkaTerminator"],  # Azrael, Sarquael, Baraqiel
-                     ["astraDreir", "darkaHellblaster", "darkaTerminator"]]),  # Dreir in Azrael's place
 ]
 
 
@@ -2809,20 +2817,24 @@ def archetype_of(units, mow):
     return next((i for i, (_, cores) in enumerate(SIM_ARCHETYPES) if any(have.issuperset(core) for core in cores)), -1)
 
 
-ATTACK_ARCHETYPES = [  # the attacks' archetypes (filter of the Défenses page): name, unit whose portrait is the chip's logo, cores of three units (a machine of war
+ATTACK_ARCHETYPES = [  # the attacks' archetypes (filter of the Défenses page): name, unit whose portrait is the chip's logo, cores of two or three units (a machine of war
     # counts). An attack belongs to the first archetype it holds all of one core of.
     ("Blood Angels", "bloodDante", [["bloodMephiston", "bloodIntercessor", "bloodSanguinary"]]),  # Mephiston, Mataneo, Nicodemus
     ("GSC", "genesPatriarch", [["genesBiophagus", "genesKelermorph", "genesPrimus"]]),  # Hollan, Judh, Isaak
+    ("Tyrannide", "tyranWingedPrime", [["tyranWingedPrime", "tyranParasite"], ["tyranWingedPrime", "tyranNeurothrope"], ["tyranWingedPrime", "genesPatriarch"],  # Winged Prime with Parasite, Neurothrope, Patermine
+                                       ["tyranWingedPrime", "ultraApothecary"], ["tyranNeurothrope", "ultraApothecary"]]),  # ... or Incisus; Neurothrope, Incisus
     ("TS", "thousAhriman", [["thousInfernalMaster", "thousTzaangor", "thousAhriman"],  # Abraxas, Yazaghor, Ahriman
                             ["thousInfernalMaster", "thousTzaangor", "blackPossession"]]),  # Archimatos in Ahriman's place
-    ("DG", "deathBlightlord", [["deathBlightlord", "deathRotbone", "deathCrawler"]]),  # Maladus, Nauseous Rotbone, Plagueburst Crawler
+    ("DG", "deathBlightlord", [["deathBlightlord", "deathRotbone"], ["deathBlightlord", "blackAbaddon"],  # Maladus with Nauseous Rotbone or Abaddon
+                               ["blackAbaddon", "blackObliterator", "deathRotbone"]]),  # Abaddon, Volk, Nauseous Rotbone
     ("AdMech", "admecManipulus", [["admecManipulus", "admecMarshall", "admecRuststalker"]]),  # Actus, Tan Gi'da, Exitor-Rho
     ("Orks", "orksWarboss", [["orksRuntherd", "orksWarboss", "templHelbrecht"]]),  # Snotflogga, Gulgortz, Helbrecht
-    ("Ragnar", "spaceBlackmane", [["spaceBlackmane", "tauAunShi", "adeptExorcist"],  # Ragnar, Aun'Shi, Exorcist
-                                  ["spaceBlackmane", "tauAunShi", "worldKharn"]]),  # Kharn in the Exorcist's place
+    ("Ragnar", "spaceBlackmane", [["spaceBlackmane", "tauAunShi"]]),  # Ragnar, Aun'Shi
     ("Astra", "astraYarrick", [["adeptHospitaller", "astraDreir", "astraYarrick"]]),  # Isabella, Dreir, Yarrick
     ("Tau", "tauCrisis", [["tauCrisis", "eldarMauganRa", "ultraCalgar"],  # Re'vas, Maugan Ra, Calgar
                           ["tauCrisis", "tauDarkstrider", "tauFarsight"]]),  # Re'vas, Darkstrider, Farsight
+    ("Custodes", "custoTrajann", [["custoTrajann", "necroPlasmancer"], ["custoTrajann", "custoVexilusPraetor"]]),  # Trajann with Thutmose or Aesoth
+    ("DA", "darkaAzrael", [["darkaHellblaster", "darkaTerminator"]]),  # Sarquael, Baraqiel
     ("Psybomb", "thousDaemonPrince", [["deathTyphus", "thousTerminator", "thousDaemonPrince"]]),  # Typhus, Toth, Z'Kar
 ]
 
@@ -2833,7 +2845,14 @@ def attack_archetype_of(units, mow):
     return next((i for i, (_, _, cores) in enumerate(ATTACK_ARCHETYPES) if any(have.issuperset(core) for core in cores)), -1)
 
 
-WAR_CORE_SHARE, WAR_FLEX_SHARE, WAR_FLEX_MAX = 60, 5, 6  # player pages: a character is Core from this share of an archetype's teams, Flex from that one
+# The one character that stands for an archetype on the player pages (first column), and the label shown for it when it is not the archetype's own name
+WAR_ANCHORS = {  # per group, the character that leads an archetype (and is always in its Core): in all its teams, variants included, and the most specific to it (the largest share of the teams that field it are of this archetype)
+    "def": {"Crimj": "genesPrimus", "Psybomb": "deathTyphus", "DA": "darkaAzrael", "Termis": "bloodTerminator", "Méchas": "necroChronomancer", "DG": "deathBlightlord"},  # Isaak, Typhus, Azrael, Cezare, Thothmek, Maladus
+    "att": {"Blood Angels": "bloodMephiston", "GSC": "genesKelermorph", "Tyrannide": "tyranWingedPrime", "TS": "thousInfernalMaster", "DG": "deathBlightlord", "AdMech": "admecMarshall",
+            "Orks": "templHelbrecht", "Ragnar": "spaceBlackmane", "Astra": "astraYarrick", "Tau": "tauCrisis", "Custodes": "custoTrajann", "DA": "darkaAzrael", "Psybomb": "thousTerminator"},
+}  # (attack: Mephiston, Judh, Winged Prime, Abraxas, Maladus, Tan Gi'da, Helbrecht, Ragnar, Yarrick, Re'vas, Trajann, Azrael, Toth)
+WAR_LABELS = {"TS": "Psy", "Blood Angels": "BA"}
+WAR_CORE_SHARE, WAR_FLEX_SHARE, WAR_FLEX_MAX = 50, 5, 6  # player pages: a character is Core from this share of an archetype's teams, Flex from that one
 WAR_MOW_SHARE, WAR_MOW_MAX = 10, 4  # machines of war listed (their own column)
 WAR_METAS_SINCE = 27  # first season counted
 
@@ -2841,9 +2860,10 @@ WAR_METAS_SINCE = 27  # first season counted
 def war_archetype_units(all_wars):
     """What the guilds we compare ourselves to (the combined opponents, not ours) really field in the defense and attack archetypes, for the player pages:
     {"guilds": short names of those that have teams here, "groups": [(title, [(archetype, number of teams, Core, Flex, machines of war)])]}, each of the three lists being
-    [(unit id, % of the teams)]. A defense team counts once per war (however many tokens it took), an attack team once per winning token (no finishes,
-    no fails). Only the seasons from WAR_METAS_SINCE on."""
+    [(unit id, % of the teams)]. A defense team counts once per war (however many tokens it took), an attack team once per attack token (won or not, the opponents'
+    best players being the ones that attack). Core is sorted by share. Only the seasons from WAR_METAS_SINCE on."""
     defense, attack, seen, mows = {}, [], set(), set()
+    name_of = lambda result, uid: result["players"].get(uid, {}).get("displayName", uid)
     for w in all_wars:
         result = w["result"]
         our_idx = find_team_idx(result["guilds"], OUR_GUILD)
@@ -2851,39 +2871,80 @@ def war_archetype_units(all_wars):
             continue
         short = {}  # team -> short name of the guild, for the guilds counted
         for t, info in result["guilds"].items():
-            if t != our_idx and _is_combined_opponent(info["name"]):
-                short[t] = next((v for k, v in (("Red Corsairs", "RC"), ("Ti'lath", "TC"), ("Bloody Rose", "BR"), ("Alpha Legion", "AL")) if k in info["name"]), info["name"])
+            code = next((v for k, v in (("Ti'lath", "TC"), ("Bloody Rose", "BR")) if k in info["name"]), None)  # only these two guilds are counted
+            if t != our_idx and code and _is_combined_opponent(info["name"]):
+                short[t] = code
         for e in result["battle_events"]:
             if not e.get("defender") or not e.get("att_units"):
                 continue
             mows.update(m for m in (e["att_mow"], e["mow"]) if m)
-            if e["team"] in short and e["tier"] == "win":
-                attack.append(set(e["att_units"]) | ({e["att_mow"]} if e["att_mow"] else set()))
+            board = (result.get("boards") or {}).get(e["zone"], "")
+            if e["team"] in short:  # every attack counts, won or not: the opponents' best players are the ones who attack
+                attack.append((set(e["att_units"]) | ({e["att_mow"]} if e["att_mow"] else set()),
+                               [name_of(result, e["uid"]), short[e["team"]], w["season"], w["war_number"], w["slug"], e["tier"], round(e["adj"]), list(e["att_units"]), e["att_mow"] or "",
+                                name_of(result, e["defender"]), list(e["units"]), e["mow"] or "", board, e["createdOn"]]))
                 seen.add(short[e["team"]])
             def_team = next(t for t in result["guilds"] if t != e["team"])
             if def_team in short:
                 team = frozenset(e["units"]) | ({e["mow"]} if e["mow"] else set())
-                defense[(w["slug"], e["defender"], e["zone"], team)] = team
+                key = (w["slug"], e["defender"], e["zone"], team)
+                if key not in defense:  # [player, guild, season, war, slug, map, units, MoW, attacks suffered, of which won]
+                    defense[key] = (team, [name_of(result, e["defender"]), short[def_team], w["season"], w["war_number"], w["slug"], board, list(e["units"]), e["mow"] or "", 0, 0, e["createdOn"]])
+                defense[key][1][8] += 1
+                defense[key][1][9] += 1 if e["tier"] == "win" else 0
                 seen.add(short[def_team])
 
-    def rows(teams, archetypes):  # archetypes: [(name, cores)]
+    examples = {}  # "d:<archetype>" / "a:<archetype>" -> the lines seen, latest first (the dialog of a row of the table)
+
+    def rows(items, archetypes, anchors, kind):  # items: [(team, line)]; archetypes: [(name, cores)]
         out = []
-        for name, cores in archetypes:
-            matching = [t for t in teams if any(t.issuperset(c) for c in cores)]
+        first = {}  # a team belongs to the first archetype of the list it matches, like the filters of the Défenses and Simulation pages
+        for t, line in items:
+            first.setdefault(next((i for i, (_, cores) in enumerate(archetypes) if any(t.issuperset(c) for c in cores)), -1), []).append((t, line))
+        for i, (name, cores) in enumerate(archetypes):
+            lines = first.get(i, [])
+            matching = [t for t, _ in lines]
             if not matching:
                 continue
+            examples[f"{kind}:{WAR_LABELS.get(name, name)}"] = [line[:-1] for _, line in sorted(lines, key=lambda x: -x[1][-1])]  # (the date only sorts)
             share = Counter(u for t in matching for u in t)
             ranked = [(u, round(100 * n / len(matching))) for u, n in sorted(share.items(), key=lambda kv: (-kv[1], kv[0]))]
             chars = [x for x in ranked if x[0] not in mows]
-            core = [x for x in chars if x[1] >= WAR_CORE_SHARE][:5]  # a team holds 5 characters at most: with two variants, a 6th frequent one goes to Flex
-            out.append((name, len(matching), core,
+            anchor = next((x for x in chars if x[0] == anchors[name]), (anchors[name], 0))
+            chars = [x for x in chars if x is not anchor]  # the anchor has its own column
+            core = sorted([x for x in chars if x[1] >= WAR_CORE_SHARE] + [anchor], key=lambda x: (-x[1], x is not anchor))[:5]  # by share, the archetype's character first among equals; a team holds 5 characters at most
+            chars = [x for x in chars if x not in core]
+            out.append((WAR_LABELS.get(name, name), len(matching), core,
                         [x for x in chars if x[1] >= WAR_FLEX_SHARE and x not in core][:WAR_FLEX_MAX],
                         [x for x in ranked if x[0] in mows and x[1] >= WAR_MOW_SHARE][:WAR_MOW_MAX]))
         return sorted(out, key=lambda r: -r[1])  # the most seen first
 
-    return {"since": WAR_METAS_SINCE, "guilds": [s for s in ("RC", "TC", "BR", "AL") if s in seen],
-            "groups": [("Archétypes défense", rows(list(defense.values()), SIM_ARCHETYPES)),
-                       ("Archétypes attaque · wins seulement", rows(attack, [(name, cores) for name, _, cores in ATTACK_ARCHETYPES]))]}
+    groups = [("Archétypes défense", rows(list(defense.values()), SIM_ARCHETYPES, WAR_ANCHORS["def"], "d")),
+              ("Archétypes attaque", rows(attack, [(name, cores) for name, _, cores in ATTACK_ARCHETYPES], WAR_ANCHORS["att"], "a"))]
+    return {"since": WAR_METAS_SINCE, "guilds": [s for s in ("TC", "BR") if s in seen], "groups": groups, "examples": examples}
+
+
+def write_war_archetypes_data(war_metas):
+    """docs/data/war-archetypes.json, what the dialog of a row of the Méta War table (metas.js) reads when it is clicked: "e" the lines seen of each archetype ("d:<name>" a
+    defense: player, guild, season, war number, war slug, map, units, MoW, attacks suffered, of which won (not shown any more); "a:<name>" an attack: player, guild, season, war number, war slug, outcome,
+    score, units, MoW, defender, defender's units, MoW, map), "u" the units' names and art, "b" the maps' names and art. Sets war_metas["data"] to the file's path with a version."""
+    if not war_metas:
+        return
+    units, boards = set(), set()
+    for key, lines in war_metas["examples"].items():
+        for ln in lines:
+            if key[0] == "d":
+                units.update(ln[6]); units.update([ln[7]] if ln[7] else []); boards.add(ln[5])
+            else:
+                units.update(ln[7]); units.update(ln[10]); units.update(x for x in (ln[8], ln[11]) if x); boards.add(ln[12])
+    out = {"e": war_metas["examples"],
+           "u": {u: [UNITS_DB[u]["name"], UNITS_DB[u]["image"]] for u in sorted(units) if u in UNITS_DB},
+           "b": {b: [MAPS_DB[b]["name"], MAPS_DB[b]["image"]] for b in sorted(boards) if b in MAPS_DB}}
+    blob = json.dumps(out, separators=(",", ":"), ensure_ascii=False)
+    os.makedirs(os.path.join(DOCS_DIR, "data"), exist_ok=True)
+    with open(os.path.join(DOCS_DIR, "data", "war-archetypes.json"), "w", encoding="utf-8") as f:
+        f.write(blob)
+    war_metas["data"] = "data/war-archetypes.json?v=" + hashlib.md5(blob.encode("utf-8")).hexdigest()[:8]
 
 
 def build_simulation_data(all_wars):
@@ -3838,7 +3899,9 @@ def main():
     render_defenses_page(all_wars)
     members = {r["uid"] for r in rosters_mod.load_rosters()}
     medals = compute_medals(seasons)
-    render_players_pages(war_rank, raid_rank=medals_mod.raid_ranking(members), medals=medals, badges=compute_badges(seasons, medals), recaps=war_recap(seasons, war_rank), war_metas=war_archetype_units(all_wars))
+    war_metas = war_archetype_units(all_wars)
+    write_war_archetypes_data(war_metas)
+    render_players_pages(war_rank, raid_rank=medals_mod.raid_ranking(members), medals=medals, badges=compute_badges(seasons, medals), recaps=war_recap(seasons, war_rank), war_metas=war_metas)
     render_profile_page()
     render_next_season_page()
     render_replay_page()
