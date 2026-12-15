@@ -2821,6 +2821,7 @@ ATTACK_ARCHETYPES = [  # the attacks' archetypes (filter of the Défenses page):
     # counts). An attack belongs to the first archetype it holds all of one core of.
     ("Blood Angels", "bloodDante", [["bloodMephiston", "bloodIntercessor", "bloodSanguinary"]]),  # Mephiston, Mataneo, Nicodemus
     ("GSC", "genesPatriarch", [["genesBiophagus", "genesKelermorph", "genesPrimus"]]),  # Hollan, Judh, Isaak
+    ("Provocation", "votanUthar", [["votanUthar", "tyranTyrantGuard"]]),  # Uthar, Tyrant Guard
     ("Tyrannide", "tyranWingedPrime", [["tyranWingedPrime", "tyranParasite"], ["tyranWingedPrime", "tyranNeurothrope"], ["tyranWingedPrime", "genesPatriarch"],  # Winged Prime with Parasite, Neurothrope, Patermine
                                        ["tyranWingedPrime", "ultraApothecary"], ["tyranNeurothrope", "ultraApothecary"]]),  # ... or Incisus; Neurothrope, Incisus
     ("TS", "thousAhriman", [["thousInfernalMaster", "thousTzaangor", "thousAhriman"],  # Abraxas, Yazaghor, Ahriman
@@ -2848,14 +2849,16 @@ def attack_archetype_of(units, mow):
 # The one character that stands for an archetype on the player pages (first column), and the label shown for it when it is not the archetype's own name
 WAR_ANCHORS = {  # per group, the character that leads an archetype (and is always in its Core): in all its teams, variants included, and the most specific to it (the largest share of the teams that field it are of this archetype)
     "def": {"Crimj": "genesPrimus", "Psybomb": "deathTyphus", "DA": "darkaAzrael", "Termis": "bloodTerminator", "Méchas": "necroChronomancer", "DG": "deathBlightlord"},  # Isaak, Typhus, Azrael, Cezare, Thothmek, Maladus
-    "att": {"Blood Angels": "bloodMephiston", "GSC": "genesKelermorph", "Tyrannide": "tyranWingedPrime", "TS": "thousInfernalMaster", "DG": "deathBlightlord", "AdMech": "admecMarshall",
+    "att": {"Blood Angels": "bloodMephiston", "GSC": "genesKelermorph", "Provocation": "votanUthar", "Tyrannide": "tyranWingedPrime", "TS": "thousInfernalMaster", "DG": "deathBlightlord", "AdMech": "admecMarshall",
             "Orks": "templHelbrecht", "Ragnar": "spaceBlackmane", "Astra": "astraYarrick", "Tau": "tauCrisis", "Custodes": "custoTrajann", "DA": "darkaAzrael", "Psybomb": "thousTerminator"},
 }  # (attack: Mephiston, Judh, Winged Prime, Abraxas, Maladus, Tan Gi'da, Helbrecht, Ragnar, Yarrick, Re'vas, Trajann, Azrael, Toth)
 WAR_LABELS = {"TS": "Psy", "Blood Angels": "BA"}
 WAR_CORE_SHARE, WAR_FLEX_SHARE, WAR_FLEX_MAX = 50, 10, 6  # player pages: a character is Core from this share of an archetype's teams, Flex from that one ...
-WAR_FLEX_TEAMS = 3  # ... provided it is seen in at least this many teams (7 % of 15 teams is one team)
+WAR_FLEX_TEAMS = 2  # ... provided it is seen in at least this many teams (7 % of 15 teams is one team)
 WAR_MOW_SHARE, WAR_MOW_MAX = 10, 4  # machines of war listed (their own column)
 WAR_METAS_SINCE = 27  # first season counted
+WAR_TOP = {"TC": 20, "BR": 25, "JP": 5, "RC": 10}  # the guilds counted, and how many of their best players: the ones with the best average points per war since WAR_METAS_SINCE ...
+WAR_TOP_MIN_WARS = {"TC": 1, "BR": 1, "JP": 3, "RC": 1}  # ... with this many wars at least (the opponents have only been met once or twice each: Ti'lath's Changers in one war, Red Corsairs in two)
 
 
 def war_archetype_units(all_wars):
@@ -2865,28 +2868,51 @@ def war_archetype_units(all_wars):
     best players being the ones that attack). Core is sorted by share. Only the seasons from WAR_METAS_SINCE on."""
     defense, attack, seen, mows = {}, [], set(), set()
     name_of = lambda result, uid: result["players"].get(uid, {}).get("displayName", uid)
+
+    def guild_codes(result, our_idx):  # team -> short name of the guilds counted: TC, BR (all their players), JP and RC (their best ones, see below)
+        out = {}
+        for t, info in result["guilds"].items():
+            if t == our_idx:
+                out[t] = "JP"
+            elif "Red Corsairs" in info["name"]:
+                out[t] = "RC"
+            elif _is_combined_opponent(info["name"]):
+                code = next((v for k, v in (("Ti'lath", "TC"), ("Bloody Rose", "BR")) if k in info["name"]), None)
+                if code:
+                    out[t] = code
+        return out
+
+    points = defaultdict(lambda: [0, 0])  # (guild, uid) -> [points, wars] over the seasons counted
     for w in all_wars:
         result = w["result"]
         our_idx = find_team_idx(result["guilds"], OUR_GUILD)
         if our_idx is None or w["season"] < WAR_METAS_SINCE:
             continue
-        short = {}  # team -> short name of the guild, for the guilds counted
-        for t, info in result["guilds"].items():
-            code = next((v for k, v in (("Ti'lath", "TC"), ("Bloody Rose", "BR")) if k in info["name"]), None)  # only these two guilds are counted
-            if t != our_idx and code and _is_combined_opponent(info["name"]):
-                short[t] = code
+        codes = guild_codes(result, our_idx)
+        for uid, ps in result["player_stats"].items():
+            if codes.get(ps["team"]) in WAR_TOP and not (ps["team"] == our_idx and gone(uid)):
+                points[(codes[ps["team"]], uid)][0] += ps["pts"]
+                points[(codes[ps["team"]], uid)][1] += 1
+    top = {code: {uid for _, uid in sorted(((p / n, uid) for (c, uid), (p, n) in points.items() if c == code and n >= WAR_TOP_MIN_WARS[code]), reverse=True)[:k]} for code, k in WAR_TOP.items()}
+    for w in all_wars:
+        result = w["result"]
+        our_idx = find_team_idx(result["guilds"], OUR_GUILD)
+        if our_idx is None or w["season"] < WAR_METAS_SINCE:
+            continue
+        short = guild_codes(result, our_idx)
+        counted = lambda team, uid: uid in top.get(short.get(team), ())  # the best players of the guilds counted
         for e in result["battle_events"]:
             if not e.get("defender") or not e.get("att_units"):
                 continue
             mows.update(m for m in (e["att_mow"], e["mow"]) if m)
             board = (result.get("boards") or {}).get(e["zone"], "")
-            if e["team"] in short:  # every attack counts, won or not: the opponents' best players are the ones who attack
+            if counted(e["team"], e["uid"]):  # every attack counts, won or not
                 attack.append((set(e["att_units"]) | ({e["att_mow"]} if e["att_mow"] else set()),
                                [name_of(result, e["uid"]), short[e["team"]], w["season"], w["war_number"], w["slug"], e["tier"], round(e["adj"]), list(e["att_units"]), e["att_mow"] or "",
                                 name_of(result, e["defender"]), list(e["units"]), e["mow"] or "", board, e["createdOn"]]))
                 seen.add(short[e["team"]])
             def_team = next(t for t in result["guilds"] if t != e["team"])
-            if def_team in short:
+            if counted(def_team, e["defender"]):
                 team = frozenset(e["units"]) | ({e["mow"]} if e["mow"] else set())
                 key = (w["slug"], e["defender"], e["zone"], team)
                 if key not in defense:  # [player, guild, season, war, slug, map, units, MoW, attacks suffered, of which won]
@@ -2922,7 +2948,8 @@ def war_archetype_units(all_wars):
 
     groups = [("Archétypes défense", rows(list(defense.values()), SIM_ARCHETYPES, WAR_ANCHORS["def"], "d")),
               ("Archétypes attaque", rows(attack, [(name, cores) for name, _, cores in ATTACK_ARCHETYPES], WAR_ANCHORS["att"], "a"))]
-    return {"since": WAR_METAS_SINCE, "guilds": [s for s in ("TC", "BR") if s in seen], "groups": groups, "examples": examples}
+    labels = {c: f"top {k} {c}" for c, k in WAR_TOP.items()}
+    return {"since": WAR_METAS_SINCE, "guilds": [labels[c] for c in WAR_TOP if c in seen], "groups": groups, "examples": examples, "top": top}
 
 
 def write_war_archetypes_data(war_metas):
