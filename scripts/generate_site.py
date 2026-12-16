@@ -3635,7 +3635,7 @@ def render_next_season_page():
     rosters = rosters_mod.load_rosters()
     if not rosters or not medals_mod.RAID_MAPS:
         return
-    played = max(medals_mod.raid_seasons()) if medals_mod.season_files() else max(medals_mod.RAID_MAPS) - 1  # the latest season with attacks = the one in progress
+    played = max(medals_mod.season_files()) if medals_mod.season_files() else max(medals_mod.RAID_MAPS) - 1  # the latest season with attacks = the one in progress (even before anyone has hit a boss at Legendary 4: its first attacks are not "valid" ones yet)
     known = sorted(medals_mod.RAID_MAPS)
     current = max((n for n in known if n <= played), default=known[0])
     upcoming = min((n for n in known if n > current), default=None)

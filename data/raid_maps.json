@@ -162,6 +162,60 @@
     "GB_Khaine_05",
     "GB_Khaine_support_06"
    ]
+  },
+  "116": {
+   "M1": [
+    "GB_Dakka_support_03",
+    "GB_Dakka_02",
+    "GB_Dakka_support_04_1"
+   ],
+   "M2": [
+    "GB_Belisarius_support_01",
+    "GB_Belisarius_01",
+    "GB_Belisarius_support_04"
+   ],
+   "M3": [
+    "GB_Magnus_support_06",
+    "GB_Magnus_04",
+    "GB_Magnus_support_05"
+   ],
+   "L4": [
+    "GB_Khaine_support_03",
+    "GB_Khaine_02",
+    "GB_Khaine_support_04"
+   ],
+   "L5": [
+    "GB_Mortarion_support_01",
+    "GB_Mortarion_01",
+    "GB_Mortarion_support_02"
+   ]
+  },
+  "117": {
+   "M1": [
+    "GB_Riptide_support_01",
+    "GB_Riptide_01",
+    "GB_Riptide_support_03"
+   ],
+   "M2": [
+    "GB_Mortarion_support_05",
+    "GB_Mortarion_03",
+    "GB_Mortarion_support_04_1"
+   ],
+   "M3": [
+    "GB_SK_support_02",
+    "GB_SK_02",
+    "GB_SK_support_01"
+   ],
+   "L4": [
+    "GB_Dakka_support_01",
+    "GB_Dakka_05",
+    "GB_Dakka_support_02"
+   ],
+   "L5": [
+    "GB_Lion_support_02",
+    "GB_Lion_03",
+    "GB_Lion_support_04"
+   ]
   }
  }
 }
