@@ -49,7 +49,7 @@ Méchas|Flex|Actus|D3|1 étoile bleue|50/50||Abraxas,Thaumacus,Aethana,Menhirs
 Méchas|Niche|Sho|A2|1 étoile bleue|50/60||Rotbone
 Méchas|Niche|Re'vas|D3|1 étoile bleue|60/60||Abraxas
 Méchas|Niche|Aleph Null|D3|1 étoile bleue|50/50||Sho
-Méchas|Flex|Helbrecht|D3|1 étoile bleue|50/60||Abraxas,Thaumacus,Neuro,Tyrant,Tervigon
+Méchas|Flex|Helbrecht|D3|1 étoile bleue|60/60||Abraxas,Thaumacus,Neuro,Tyrant,Tervigon
 Méchas|Niche|Sybill|G1|3 étoiles rouges|35/35||Re'vas
 Méchas|Niche|Boss G|A2|1 étoile bleue|60/60||Thaumacus,Aethana,Sho,Re'vas
 Méchas|Niche|FF||3 étoiles rouges|50/35||Abraxas
