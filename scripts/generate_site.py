@@ -2132,7 +2132,7 @@ def render_war_page(slug, result, season, outcome=None, active_uids=frozenset(),
     names, averages, win_rate, tokens, buffs, maps_ = compute_wars_averages(one)
     if averages:
         body += "<h2>Scores</h2>" + render_average_chart(names, averages, win_rate, tokens, buffs, maps_, *compute_score_distributions(one), active_uids,
-                                                         scope="war", medicae=compute_medicae_reliability(one), win_only=compute_win_only_rate(one))
+                                                         scope="war", medicae=compute_medicae_reliability(one), win_only=compute_win_only_rate(one), fights=compute_fight_counts(one))
 
     other_tables = []
     for team_idx in sorted(guilds):
@@ -2194,7 +2194,7 @@ def render_season_page(season, wars_in_season, active_uids=frozenset()):
 
     body = f'<div id="table-wrap">{render_history_table(wars_in_season)}</div>' + BAREME_EXPLAIN
     body += '<h2>Scores</h2>'
-    body += render_average_chart(display_names, averages, win_rate, tokens, buffs, maps_, score_display_names, score_distributions, active_uids, scope="season", medicae=compute_medicae_reliability(wars_in_season), win_only=compute_win_only_rate(wars_in_season))
+    body += render_average_chart(display_names, averages, win_rate, tokens, buffs, maps_, score_display_names, score_distributions, active_uids, scope="season", medicae=compute_medicae_reliability(wars_in_season), win_only=compute_win_only_rate(wars_in_season), fights=compute_fight_counts(wars_in_season))
     body += render_chronologie_section(agg_events, agg_milestones, agg_display_names, relative=True, n_wars=_n_event_wars(wars_in_season))
 
     header_action = ""
@@ -2324,7 +2324,7 @@ def render_season_average_table(season_numbers, season_stats, display_names, ave
 </table></div>"""
 
 
-def render_metric_svg(metric_key, display_names, values, active_uids, fmt, ascending=False, id_suffix=""):
+def render_metric_svg(metric_key, display_names, values, active_uids, fmt, ascending=False, id_suffix="", ties=None):
     """One inline SVG bar chart for a single metric, players sorted with the
     "best" value leftmost (highest first by default, or lowest first when
     `ascending` is set — e.g. for a lower-is-better metric, none currently
@@ -2332,8 +2332,11 @@ def render_metric_svg(metric_key, display_names, values, active_uids, fmt, ascen
     war are highlighted green to show who's currently active. id_suffix
     disambiguates the "active players only" variant rendered alongside the
     full one on index.html (see render_average_chart) so both can coexist
-    without a duplicate SVG id."""
-    order = sorted(values, key=lambda u: values[u] if ascending else -values[u])
+    without a duplicate SVG id. `ties` (uid -> number of fights the value is
+    taken over) breaks the ties: at the same value, whoever played the most
+    fights comes first."""
+    ties = ties or {}
+    order = sorted(values, key=lambda u: (values[u] if ascending else -values[u], -ties.get(u, 0)))
     if not order:
         return ""
 
@@ -2397,6 +2400,20 @@ def compute_medicae_reliability(wars_list):
                 {"": dict(total[n]), "w": {u: c for u, c in no_finish[n].items() if c}}) for n in total}
 
 
+def compute_fight_counts(wars_list):
+    """uid -> (all the tokens, the tokens that were not finishes): what the "Fiabilité" shares of compute_wars_averages and compute_win_only_rate are taken over (their tie-break)."""
+    every, no_finish = defaultdict(int), defaultdict(int)
+    for w in wars_list:
+        result = w["result"]
+        our_idx = find_team_idx(result["guilds"], OUR_GUILD)
+        for uid, ps in result["player_stats"].items():
+            if ps["team"] != our_idx or gone(uid):
+                continue
+            no_finish[uid] += ps["win"] + ps["fail"] + ps["miss"]
+            every[uid] += ps["win"] + ps["fail"] + ps["miss"] + ps["finish"]
+    return dict(every), dict(no_finish)
+
+
 def compute_win_only_rate(wars_list):
     """uid -> wins / their tokens that were not finishes (an unused one counts against it): the odds of winning outside the finishes, the "Victoire seulement" twin of the win rate of compute_wars_averages."""
     wins, tokens = defaultdict(int), defaultdict(int)
@@ -2414,7 +2431,7 @@ def compute_win_only_rate(wars_list):
 def render_average_chart(
     display_names, averages, win_rate, tokens, buffs, maps_,
     score_display_names, score_distributions,
-    active_uids=frozenset(), scope="global", medicae=None, win_only=None,
+    active_uids=frozenset(), scope="global", medicae=None, win_only=None, fights=None,
 ):
     """Chip-toggled chart section: "Moyenne" (avg points, shown by default),
     "Scores" (per-player score variance -- median + Q1/Q3 box-plot on a fixed
@@ -2495,15 +2512,18 @@ def render_average_chart(
     for n, _ in MEDICAE_SUBS if medicae else MEDICAE_SUBS[:1]:
         for res, _ in OUTCOME_SUBS:
             what = "Victoire" if res else "Victoire ou finish"
+            ties = None
             if n:
                 rates, counts = medicae.get(n, ({}, {}))
                 values = rates.get(res, {})
+                ties = counts.get(res)
                 names = {u: f"{display_names.get(u, u)} ({counts[res][u]})" for u in values}  # the number of tokens follows each name
                 legend = f"{what}{', hors finishes,' if res else ''} sur les jetons joués avec {n} buff{'s' if n == '2' else ''} Medicae (entre parenthèses : nombre de jetons)"
             else:
                 values, names = (win_only if res else win_rate) or {}, display_names
+                ties = (fights or ({}, {}))[1 if res else 0]
                 legend = "Probabilité de victoire sur un token, hors finishes" if res else f"Probabilité de {what.lower()} sur un token"
-            svg = render_metric_svg("victoire", names, values, active_uids, pct, id_suffix=f"-ms{n}{res}")
+            svg = render_metric_svg("victoire", names, values, active_uids, pct, id_suffix=f"-ms{n}{res}", ties=ties)
             charts.append(f'<div class="chart-scroll" data-metric="victoire" data-ms="{n}" data-res="{res}" data-legend="{html_escape(legend)}" style="display:none">'
                           f'{svg or "<p class=mnone>Aucun jeton joué avec ce buff</p>"}</div>')
 
@@ -2725,7 +2745,7 @@ def render_index(seasons, active_uids=frozenset(), war_rank=None):
     body += ('<script type="application/json" id="war-recap-data">'
              + json.dumps(war_recap(seasons, war_rank), separators=(",", ":")) + "</script>")  # read by raid-attacks.js (the war recap dialog)
     body += '<h2>Scores</h2>'
-    body += render_average_chart(display_names, averages, win_rate, tokens, buffs, maps_, score_display_names, score_distributions, active_uids, scope="global", medicae=compute_medicae_reliability(all_wars_flat), win_only=compute_win_only_rate(all_wars_flat))
+    body += render_average_chart(display_names, averages, win_rate, tokens, buffs, maps_, score_display_names, score_distributions, active_uids, scope="global", medicae=compute_medicae_reliability(all_wars_flat), win_only=compute_win_only_rate(all_wars_flat), fights=compute_fight_counts(all_wars_flat))
     body += render_chronologie_section(agg_events, agg_milestones, agg_display_names, relative=True, n_wars=_n_event_wars(all_wars_flat))
 
     # Guild name sits where the breadcrumb back-link would on other pages --
